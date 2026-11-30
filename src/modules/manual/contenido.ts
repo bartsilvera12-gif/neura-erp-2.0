@@ -312,6 +312,7 @@ export const GUIAS: Guia[] = [
         { t: "Mirá el total: es solo lo de esa persona.", marca: "Total a cobrar" },
         { t: "Tocá Aceptar y cobrar.", d: "La cuenta se cierra sola cuando se paga la última parte.", marca: "Aceptar y cobrar" },
       ] },
+      { ojo: "Si el cliente no usa el QR, tocá Cargar pedido: elegís la mesa, armás lo que te pidieron y va derecho a la cocina." },
       { ojo: "Las ventas de mesa no comisionan." },
     ],
   },

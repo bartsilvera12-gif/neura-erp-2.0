@@ -2,6 +2,7 @@
 
 /**
  * /caja/mesas — Caja › Pedidos de mesas (receta 68). "Atender pedidos de mesas".
+ *   · "Cargar pedido" (receta 179): el mozo carga el pedido que le dictan en la mesa, sin QR.
  *   · Cola en tiempo casi real (cada 4 s), el más viejo primero: de dónde viene (mesa · zona ·
  *     sucursal), hace cuánto, ítems, notas y nombre. Aceptar / Rechazar (con motivo, lo ve el
  *     cliente). Aviso sonoro y contador en la pestaña cuando llega uno nuevo.
@@ -14,7 +15,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { BellRing, Check, CheckCircle2, ChefHat, Loader2, Receipt, RotateCcw, Send, Users, Volume2, VolumeX, X } from "lucide-react";
+import { BellRing, Check, CheckCircle2, ChefHat, Loader2, Plus, Receipt, RotateCcw, Send, Users, Volume2, VolumeX, X } from "lucide-react";
 import { EncabezadoPagina } from "@/components/EncabezadoPagina";
 import { apiFetch } from "@/lib/api/client-fetch";
 import { invalidar } from "@/lib/api/cache-cliente";
@@ -184,7 +185,14 @@ export default function PedidosMesasPage() {
         {!datos ? (
           <Esqueleto />
         ) : nuevos.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-400">No hay pedidos esperando. Los nuevos aparecen acá solos.</p>
+          <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-4 py-8 text-center">
+            <p className="text-sm text-slate-400">No hay pedidos esperando. Los que llegan por el QR aparecen acá solos.</p>
+            {puedeAtender ? (
+              <Link href="/caja/mesas/cargar" className={`${BOTON_SECUNDARIO} mt-3 min-h-11 no-underline lg:min-h-0`}>
+                <Plus className="h-4 w-4" aria-hidden /> Cargar un pedido de mesa
+              </Link>
+            ) : null}
+          </div>
         ) : (
           <ul className="space-y-3">
             {nuevos.map((p) => (
@@ -365,9 +373,15 @@ export default function PedidosMesasPage() {
         volver={{ href: "/caja/panel", label: "Caja" }}
         kicker="Caja"
         titulo="Pedidos de mesas"
-        subtitulo="Los pedidos que llegan por el QR de cada mesa. Aceptalos para que pasen a la cocina y, cuando la mesa pida la cuenta, enviala a caja."
+        subtitulo="Los pedidos que llegan por el QR de cada mesa y los que cargás vos desde “Cargar pedido”. Aceptalos para que pasen a la cocina y, cuando la mesa pida la cuenta, enviala a caja."
         acciones={
           <div className="flex items-center gap-2">
+            {/* Receta 179: el mozo carga el pedido que le dictan en la mesa (sin QR). */}
+            {puedeAtender ? (
+              <Link href="/caja/mesas/cargar" className={`${BOTON_PRIMARIO} min-h-11 no-underline lg:min-h-0`} style={{ backgroundColor: COLOR }}>
+                <Plus className="h-4 w-4" aria-hidden /> Cargar pedido
+              </Link>
+            ) : null}
             <button type="button" onClick={cambiarSonido} className={`${BOTON_SECUNDARIO} min-h-11 lg:min-h-0`} aria-pressed={sonido} title={sonido ? "Silenciar el aviso" : "Activar el aviso sonoro"}>
               {sonido ? <Volume2 className="h-4 w-4" aria-hidden /> : <VolumeX className="h-4 w-4" aria-hidden />}
               <span className="max-sm:hidden">{sonido ? "Sonido" : "Silencio"}</span>
