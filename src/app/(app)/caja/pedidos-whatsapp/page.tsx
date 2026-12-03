@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, ChevronDown, Loader2, MapPin, MessageCircle, Receipt, RotateCw, Send, Store, TriangleAlert, Truck, X } from "lucide-react";
 import { ALTO_MAX_MODAL, CapaModal } from "@/components/CapaModal";
+import { DndContext, DragOverlay, PointerSensor, TouchSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { apiFetch } from "@/lib/api/client-fetch";
 import { useFuncion } from "@/lib/sesion/ContextoUsuario";
 import { EncabezadoPagina } from "@/components/EncabezadoPagina";
@@ -60,13 +61,17 @@ function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => vo
         : est;
   const montoOk = ver ? ver.monto : lect?.monto != null && Number(lect.monto) >= Number(p.total);
 
-  async function accion(a: "a_caja" | "anular") {
+  const pagoPendiente = esperando && w?.forma_pago === "transferencia" && !ver?.ok;
+  const [aprobando, setAprobando] = useState(false);
+
+  async function accion(a: "a_caja" | "anular" | "aprobar_pago") {
     setBusy(a);
     setError(null);
     try {
-      if (a === "a_caja") await apiFetch(`/api/pedidos-mostrador/whatsapp/${p.id}`, { method: "POST", body: JSON.stringify({ accion: "a_caja" }) });
+      if (a === "a_caja" || a === "aprobar_pago") await apiFetch(`/api/pedidos-mostrador/whatsapp/${p.id}`, { method: "POST", body: JSON.stringify({ accion: a }) });
       else await apiFetch(`/api/pedidos-mostrador/${p.id}/anular`, { method: "POST", body: JSON.stringify({ motivo: motivo.trim() || null }) });
       setAnulando(false);
+      setAprobando(false);
       onCambio();
     } catch (e) {
       setError((e as Error).message);
@@ -114,7 +119,11 @@ function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => vo
             w.pago_estado === "comprobante" ? (
               <div className="mt-1 space-y-1 text-slate-600">
                 {w.comprobante_url ? <a href={w.comprobante_url} target="_blank" rel="noreferrer" className="font-semibold text-[var(--brand)]">Ver comprobante</a> : <p>Comprobante recibido</p>}
-                {ver ? (
+                {ver?.manual ? (
+                  <p className="flex items-center gap-1 font-semibold text-emerald-700">
+                    <CheckCircle2 className="h-4 w-4" /> Pago aprobado a mano{ver.aprobado_por ? ` por ${ver.aprobado_por}` : ""}
+                  </p>
+                ) : ver ? (
                   <>
                     <p className={`flex items-center gap-1 font-semibold ${ver.ok ? "text-emerald-700" : "text-amber-800"}`}>
                       {ver.ok ? <><CheckCircle2 className="h-4 w-4" /> Comprobante verificado</> : <><TriangleAlert className="h-4 w-4" /> Revisar comprobante</>}
@@ -155,6 +164,16 @@ function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => vo
             </button>
           </div>
         </div>
+      ) : aprobando ? (
+        <div className="space-y-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">
+          <p><b>¿Recibiste el pago de {p.etiqueta}?</b> Lo damos por confirmado y le avisamos al cliente por WhatsApp.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={BOTON} onClick={() => setAprobando(false)} disabled={!!busy}>Cancelar</button>
+            <button type="button" className={BOTON_PRIMARIO} onClick={() => void accion("aprobar_pago")} disabled={!!busy}>
+              {busy === "aprobar_pago" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Sí, aprobar el pago
+            </button>
+          </div>
+        </div>
       ) : (
         <div className="flex flex-wrap gap-2">
           {w?.conversacion_id ? (
@@ -163,10 +182,15 @@ function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => vo
           {esperando ? (
             <>
               <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => setAnulando(true)} disabled={!!busy}><X className="h-4 w-4" /> Anular</button>
-              <button type="button" className={`${reservado ? BOTON : BOTON_PRIMARIO} max-sm:w-full`} onClick={() => void accion("a_caja")} disabled={!!busy}
-                title={reservado ? "Todavía no mandó el comprobante: enviarlo solo si ya cobraste por otro lado" : undefined}>
-                {busy === "a_caja" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} {reservado ? "Enviar a caja igual" : "Enviar a caja"}
-              </button>
+              {pagoPendiente ? (
+                <button type="button" className={`${BOTON_PRIMARIO} max-sm:w-full`} onClick={() => setAprobando(true)} disabled={!!busy}>
+                  <CheckCircle2 className="h-4 w-4" /> Aprobar pago
+                </button>
+              ) : (
+                <button type="button" className={`${BOTON_PRIMARIO} max-sm:w-full`} onClick={() => void accion("a_caja")} disabled={!!busy}>
+                  {busy === "a_caja" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Enviar a caja
+                </button>
+              )}
             </>
           ) : null}
         </div>
@@ -180,12 +204,12 @@ const coordenadasCortas = (t: string) => t.replace(/(-?\d{1,3}\.\d{5})\d+\s*,\s*
 
 // ── Kanban ───────────────────────────────────────────────────────────────────
 type ColumnaId = "pago" | "revisar" | "preparar" | "caja" | "cobrado";
-const COLUMNAS: { id: ColumnaId; titulo: string; ayuda: string; punto: string }[] = [
-  { id: "pago", titulo: "Esperando pago", ayuda: "Reservados: falta el comprobante. Pasan solos cuando llega.", punto: "bg-amber-400" },
-  { id: "revisar", titulo: "Revisar pago", ayuda: "Llegó el comprobante pero algo no coincide.", punto: "bg-rose-500" },
-  { id: "preparar", titulo: "Por preparar", ayuda: "Pago listo. Preparalo y envialo a caja.", punto: "bg-violet-500" },
-  { id: "caja", titulo: "En caja", ayuda: "Esperando que la caja lo cobre.", punto: "bg-sky-500" },
-  { id: "cobrado", titulo: "Cobrados", ayuda: "Últimos 7 días.", punto: "bg-emerald-500" },
+const COLUMNAS: { id: ColumnaId; titulo: string; ayuda: string; color: string }[] = [
+  { id: "pago", titulo: "Esperando pago", ayuda: "Falta el comprobante. Pasan solos cuando llega.", color: "#f59e0b" },
+  { id: "revisar", titulo: "Revisar pago", ayuda: "Llegó el comprobante pero algo no coincide.", color: "#e11d48" },
+  { id: "preparar", titulo: "Por preparar", ayuda: "Pago listo: preparalo y llevalo a En caja.", color: "#7c3aed" },
+  { id: "caja", titulo: "En caja", ayuda: "La caja lo cobra en Nueva venta.", color: "#0284c7" },
+  { id: "cobrado", titulo: "Cobrados", ayuda: "Últimos 7 días.", color: "#059669" },
 ];
 
 /** En qué columna va un pedido (null = anulado o vencido: van aparte). */
@@ -200,47 +224,103 @@ function columnaDe(p: PedidoMostrador): ColumnaId | null {
   return null;
 }
 
+/** Qué pasa al soltar un pedido en otra columna: la acción, o por qué no se puede. */
+function movimiento(desde: ColumnaId, hacia: ColumnaId): { accion: "aprobar_pago" | "a_caja" } | { no: string } {
+  if ((desde === "pago" || desde === "revisar") && hacia === "preparar") return { accion: "aprobar_pago" };
+  if (desde === "preparar" && hacia === "caja") return { accion: "a_caja" };
+  if ((desde === "pago" || desde === "revisar") && hacia === "caja") return { no: "Primero aprobá el pago: llevalo a Por preparar." };
+  if (hacia === "cobrado") return { no: "A Cobrados pasa solo, cuando la caja lo cobra en Nueva venta." };
+  if (hacia === "pago" || hacia === "revisar") return { no: "El pago no vuelve atrás. Si hay un problema, abrí el pedido y anulalo." };
+  return { no: "Ese pedido ya está en caja: lo maneja la caja." };
+}
+
 const haceCuanto = (iso: string) => {
   const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
   return min < 60 ? `hace ${min} min` : min < 1440 ? `hace ${Math.round(min / 60)} h` : fechaHora(iso);
 };
+/** "YVES SAINT LAURENT MYSLF EDP 100ML" → "Yves Saint Laurent Myslf Edp 100ml": más fácil de leer en la tarjeta. */
+const legible = (t: string) => (t === t.toUpperCase() ? t.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()) : t);
 
-/** La tarjeta chica del tablero: lo justo para reconocer el pedido; el detalle se abre al tocarla. */
-function TarjetaChica({ p, onAbrir }: { p: PedidoMostrador; onAbrir: () => void }) {
+function estadoPago(p: PedidoMostrador): { texto: string; clase: string } {
+  const w = p.whatsapp;
+  const ver = w?.comprobante_lectura?.verificacion;
+  if (w?.forma_pago !== "transferencia") return { texto: "Paga al recibir", clase: "border-slate-200 bg-slate-50 text-slate-600" };
+  if (w.pago_estado !== "comprobante") return { texto: "Sin comprobante", clase: "border-amber-200 bg-amber-50 text-amber-800" };
+  if (ver?.ok) return { texto: ver.manual ? "Pago aprobado" : "Pago verificado", clase: "border-emerald-200 bg-emerald-50 text-emerald-700" };
+  if (ver) return { texto: "Revisar pago", clase: "border-rose-200 bg-rose-50 text-rose-700" };
+  return { texto: "Comprobante recibido", clase: "border-slate-200 bg-slate-50 text-slate-600" };
+}
+
+/** La tarjeta del tablero: lo justo para reconocer el pedido. Se arrastra entera; un toque abre el detalle. */
+function TarjetaChica({ p, color, onAbrir, enOverlay = false }: { p: PedidoMostrador; color: string; onAbrir?: () => void; enOverlay?: boolean }) {
   const w = p.whatsapp;
   const primero = p.items[0];
   const mas = p.items.length - 1;
-  const ver = w?.comprobante_lectura?.verificacion;
-  const pago = w?.forma_pago !== "transferencia"
-    ? { texto: "Paga al recibir", clase: "bg-slate-100 text-slate-700" }
-    : w.pago_estado !== "comprobante"
-      ? { texto: "Sin comprobante", clase: "bg-amber-50 text-amber-800" }
-      : ver?.ok
-        ? { texto: "Pago verificado", clase: "bg-emerald-50 text-emerald-800" }
-        : ver
-          ? { texto: "Revisar pago", clase: "bg-rose-50 text-rose-700" }
-          : { texto: "Comprobante recibido", clase: "bg-slate-100 text-slate-700" };
+  const pago = estadoPago(p);
   return (
-    <button type="button" onClick={onAbrir}
-      className="w-full min-w-0 space-y-2 rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:border-[var(--brand)] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]">
+    <div onClick={onAbrir} role={onAbrir ? "button" : undefined} tabIndex={onAbrir ? 0 : undefined}
+      onKeyDown={(e) => { if (onAbrir && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onAbrir(); } }}
+      className={`flex min-h-[150px] cursor-grab flex-col gap-1.5 rounded-xl border border-l-4 border-slate-200 bg-white p-3 text-left shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] ${
+        enOverlay ? "rotate-1 cursor-grabbing shadow-2xl" : "hover:-translate-y-0.5 hover:shadow-md"}`}
+      style={{ borderLeftColor: color }}>
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-sm font-bold text-slate-900">{p.etiqueta}</span>
-        <span className="shrink-0 text-[11px] text-slate-500">{haceCuanto(p.creado_at)}</span>
+        <span className="shrink-0 text-[11px] text-slate-400">{haceCuanto(p.creado_at)}</span>
       </div>
-      <p className="truncate text-sm font-medium text-slate-800">{p.cliente?.nombre ?? "Sin nombre"}</p>
-      {primero ? (
-        <p className="line-clamp-2 text-xs text-slate-600">
-          {cantTxt(primero.cantidad)} × {primero.nombre}{mas > 0 ? ` y ${mas} más` : ""}
-        </p>
-      ) : null}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${pago.clase}`}>{pago.texto}</span>
-        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+      <p className="truncate text-sm font-semibold text-slate-700">{p.cliente?.nombre ?? "Sin nombre"}</p>
+      <p className="line-clamp-2 min-h-[2rem] text-xs leading-4 text-slate-500">
+        {primero ? `${cantTxt(primero.cantidad)} × ${legible(primero.nombre)}${mas > 0 ? ` y ${mas} más` : ""}` : "Sin productos"}
+      </p>
+      <div className="mt-auto flex flex-wrap gap-1 pt-1">
+        <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-4 ${pago.clase}`}>{pago.texto}</span>
+        <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium leading-4 text-slate-600">
           {w?.entrega === "envio" ? <><Truck className="h-3 w-3" /> Envío</> : <><Store className="h-3 w-3" /> Retira</>}
         </span>
       </div>
-      <p className="text-right text-sm font-bold tabular-nums text-slate-900">{formatGs(p.total)}</p>
-    </button>
+      <p className="border-t border-slate-100 pt-1.5 text-right text-sm font-bold tabular-nums text-slate-900">{formatGs(p.total)}</p>
+    </div>
+  );
+}
+
+function TarjetaArrastrable({ p, color, ocupado, onAbrir }: { p: PedidoMostrador; color: string; ocupado: boolean; onAbrir: () => void }) {
+  const { setNodeRef, listeners, attributes, isDragging } = useDraggable({ id: p.id });
+  return (
+    <div ref={setNodeRef} {...attributes} {...listeners} className={`${isDragging ? "opacity-30" : ""} ${ocupado ? "pointer-events-none animate-pulse opacity-60" : ""}`}>
+      <TarjetaChica p={p} color={color} onAbrir={onAbrir} />
+    </div>
+  );
+}
+
+function Columna({ c, cantidad, arrastrando, permitido, children }: { c: (typeof COLUMNAS)[number]; cantidad: number; arrastrando: boolean; permitido: boolean; children: React.ReactNode }) {
+  const { setNodeRef, isOver } = useDroppable({ id: c.id });
+  const resaltada = isOver && permitido;
+  return (
+    <section className={`flex w-full shrink-0 flex-col overflow-hidden rounded-2xl border transition-all duration-150 lg:w-[272px] xl:w-auto xl:min-w-0 xl:flex-1 ${
+      resaltada ? "border-[var(--brand)] bg-[var(--brand-50)] ring-4 ring-[var(--brand-100)]"
+      : arrastrando && permitido ? "border-2 border-dashed border-[color-mix(in_srgb,var(--brand)_45%,transparent)] bg-slate-50/60"
+      : arrastrando ? "border-slate-200/70 bg-slate-100/60 opacity-60"
+      : "border-slate-200/70 bg-slate-50/60"}`}>
+      <header className="relative px-3.5 pb-2.5 pt-3.5">
+        <span className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: c.color }} />
+        <div className="flex items-center gap-2">
+          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: c.color }} />
+          <h2 className="min-w-0 flex-1 truncate text-[12px] font-bold uppercase tracking-[0.08em] text-slate-600">{c.titulo}</h2>
+          {resaltada ? (
+            <span className="shrink-0 rounded-full bg-[var(--brand)] px-2 py-0.5 text-[11px] font-bold text-white">Soltá acá</span>
+          ) : (
+            <span className="shrink-0 rounded-full px-2 py-0.5 text-xs font-bold tabular-nums" style={{ backgroundColor: `${c.color}1f`, color: c.color }}>{cantidad}</span>
+          )}
+        </div>
+        <p className="mt-1 text-[11px] leading-snug text-slate-500">{c.ayuda}</p>
+      </header>
+      <div ref={setNodeRef} className="flex flex-1 flex-col gap-2.5 px-2.5 pb-3">
+        {cantidad === 0 ? (
+          <div className={`rounded-xl border-2 border-dashed px-3 py-6 text-center text-xs transition-colors ${resaltada ? "border-[var(--brand)] bg-white/70 font-semibold text-[var(--brand-700)]" : "border-slate-200 text-slate-400"}`}>
+            {arrastrando && permitido ? "Soltá acá" : "Nada acá"}
+          </div>
+        ) : children}
+      </div>
+    </section>
   );
 }
 
@@ -265,8 +345,49 @@ export default function PedidosWhatsappPage() {
 
   const [abierto, setAbierto] = useState<string | null>(null);
   const [verAnulados, setVerAnulados] = useState(false);
+  const [arrastrando, setArrastrando] = useState<PedidoMostrador | null>(null);
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [confirmar, setConfirmar] = useState<PedidoMostrador | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 8 } }),
+  );
   const pedidos = lista?.pedidos ?? [];
-  const porColumna = (c: ColumnaId) => pedidos.filter((p) => columnaDe(p) === c);
+  // Dentro de cada columna, del más viejo al más nuevo: se atiende por orden de llegada (los cobrados, al revés).
+  const porColumna = (c: ColumnaId) =>
+    pedidos.filter((p) => columnaDe(p) === c).sort((a, b) => (c === "cobrado" ? -1 : 1) * (Date.parse(a.creado_at) - Date.parse(b.creado_at)));
+  const desde = arrastrando ? columnaDe(arrastrando) : null;
+  const permitido = (hacia: ColumnaId) => !!desde && desde !== hacia && "accion" in movimiento(desde, hacia);
+
+  async function mover(p: PedidoMostrador, accion: "aprobar_pago" | "a_caja") {
+    setOcupado(p.id);
+    setAviso(null);
+    try {
+      await apiFetch(`/api/pedidos-mostrador/whatsapp/${p.id}`, { method: "POST", body: JSON.stringify({ accion }) });
+      await cargar();
+    } catch (e) {
+      setAviso((e as Error).message);
+    } finally {
+      setOcupado(null);
+    }
+  }
+  function onDragStart(e: DragStartEvent) {
+    setAviso(null);
+    setArrastrando(pedidos.find((p) => p.id === e.active.id) ?? null);
+  }
+  function onDragEnd(e: DragEndEvent) {
+    setArrastrando(null);
+    const p = pedidos.find((x) => x.id === e.active.id);
+    const origen = p ? columnaDe(p) : null;
+    const hacia = e.over ? (String(e.over.id) as ColumnaId) : null;
+    if (!p || !origen || !hacia || hacia === origen) return;
+    const m = movimiento(origen, hacia);
+    if ("no" in m) return setAviso(m.no);
+    // Aprobar un pago le escribe al cliente: se confirma antes.
+    if (m.accion === "aprobar_pago") return setConfirmar(p);
+    void mover(p, m.accion);
+  }
   const anulados = pedidos.filter((p) => columnaDe(p) === null);
   const elegido = pedidos.find((p) => p.id === abierto) ?? null;
 
@@ -275,7 +396,7 @@ export default function PedidosWhatsappPage() {
       <EncabezadoPagina
         kicker="Caja"
         titulo="Pedidos de WhatsApp"
-        subtitulo="Los toma el bot vendedor y avanzan solos de columna. Tocá un pedido para ver el detalle, prepararlo y enviarlo a caja."
+        subtitulo="Los toma el bot vendedor y avanzan solos cuando llega el pago. Arrastralos para aprobar un pago o mandarlos a caja; tocalos para ver el detalle."
         volver={{ href: "/caja/panel", label: "Caja" }}
         acciones={<button type="button" className={`${BOTON} max-sm:w-full`} onClick={() => void cargar()}><RotateCw className="h-4 w-4" /> Actualizar</button>}
       />
@@ -283,34 +404,47 @@ export default function PedidosWhatsappPage() {
       {!lista && !error ? <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" /> : null}
       {lista ? (
         <>
-          {/* Tablero: en celular las columnas se deslizan de costado; en pantalla grande entran las cinco. */}
-          <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 xl:mx-0 xl:grid xl:grid-cols-5 xl:overflow-visible xl:px-0">
-            {COLUMNAS.map((c) => {
-              const items = porColumna(c.id);
-              return (
-                <section key={c.id} className="flex w-72 shrink-0 snap-start flex-col rounded-2xl bg-slate-100/80 p-2 xl:w-auto">
-                  <header className="px-1.5 pb-2 pt-1">
-                    <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-                      <span className={`h-2.5 w-2.5 rounded-full ${c.punto}`} /> {c.titulo}
-                      <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-600">{items.length}</span>
-                    </h2>
-                    <p className="mt-0.5 text-[11px] leading-snug text-slate-500">{c.ayuda}</p>
-                  </header>
-                  <div className="flex min-h-24 flex-col gap-2">
-                    {items.length ? items.map((p) => <TarjetaChica key={p.id} p={p} onAbrir={() => setAbierto(p.id)} />)
-                      : <p className="rounded-xl border border-dashed border-slate-300 p-3 text-center text-xs text-slate-400">Nada acá</p>}
-                  </div>
-                </section>
-              );
-            })}
-          </div>
+          {aviso ? <p className="flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900"><TriangleAlert className="h-4 w-4 shrink-0" /> {aviso}</p> : null}
+          {/* Celular: columnas apiladas (se arrastra manteniendo apretada la tarjeta). Escritorio: tablero de costado. */}
+          <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setArrastrando(null)}>
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-stretch lg:overflow-x-auto lg:pb-3">
+              {COLUMNAS.map((c) => {
+                const items = porColumna(c.id);
+                return (
+                  <Columna key={c.id} c={c} cantidad={items.length} arrastrando={!!arrastrando} permitido={permitido(c.id)}>
+                    {items.map((p) => <TarjetaArrastrable key={p.id} p={p} color={c.color} ocupado={ocupado === p.id} onAbrir={() => setAbierto(p.id)} />)}
+                  </Columna>
+                );
+              })}
+            </div>
+            <DragOverlay dropAnimation={null}>
+              {arrastrando ? <TarjetaChica p={arrastrando} color={COLUMNAS.find((c) => c.id === desde)?.color ?? "#94a3b8"} enOverlay /> : null}
+            </DragOverlay>
+          </DndContext>
+          <p className="text-xs text-slate-500">Arrastrá un pedido a la columna siguiente: a <b>Por preparar</b> para aprobar el pago a mano, o a <b>En caja</b> para mandarlo a cobrar. Tocalo para ver el detalle.</p>
+          {confirmar ? (
+            <CapaModal onClose={() => setConfirmar(null)}>
+              <div className="w-full max-w-sm space-y-3 rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <p className="flex items-center gap-2 text-base font-bold text-slate-900"><CheckCircle2 className="h-5 w-5 text-emerald-600" /> ¿Aprobar el pago de {confirmar.etiqueta}?</p>
+                <p className="text-sm text-slate-600">
+                  {confirmar.cliente?.nombre ?? "El cliente"} · {formatGs(confirmar.total)}. Lo damos por pagado y le avisamos por WhatsApp que su pedido quedó confirmado.
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button type="button" className={BOTON} onClick={() => setConfirmar(null)}>Cancelar</button>
+                  <button type="button" className={BOTON_PRIMARIO} onClick={() => { const p = confirmar; setConfirmar(null); void mover(p, "aprobar_pago"); }}>
+                    Sí, aprobar el pago
+                  </button>
+                </div>
+              </div>
+            </CapaModal>
+          ) : null}
           {anulados.length ? (
             <section className="space-y-2">
               <button type="button" className="inline-flex items-center gap-1 text-sm font-semibold text-slate-500" onClick={() => setVerAnulados((v) => !v)} aria-expanded={verAnulados}>
                 <ChevronDown className={`h-4 w-4 transition ${verAnulados ? "rotate-180" : ""}`} /> Anulados y vencidos ({anulados.length})
               </button>
               {verAnulados ? (
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{anulados.map((p) => <TarjetaChica key={p.id} p={p} onAbrir={() => setAbierto(p.id)} />)}</div>
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{anulados.map((p) => <TarjetaChica key={p.id} p={p} color="#94a3b8" onAbrir={() => setAbierto(p.id)} />)}</div>
               ) : null}
             </section>
           ) : null}

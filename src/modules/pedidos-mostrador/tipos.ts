@@ -83,6 +83,8 @@ export type DatosPedidoWhatsapp = {
     verificacion?: {
       ok: boolean; legible: boolean; monto: boolean; fecha: boolean; destino: boolean; referencia: boolean; repetida: boolean;
       monto_leido: number | null; monto_esperado?: number | null; sena_pct?: number | null; motivos: string[];
+      /** Receta 182: la tienda lo aprobó a mano. */
+      manual?: boolean; aprobado_por?: string | null;
     };
   } | null;
   comprobante_at: string | null;
