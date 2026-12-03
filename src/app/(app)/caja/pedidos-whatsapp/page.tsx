@@ -73,11 +73,11 @@ function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => vo
       {p.nota ? <p className="rounded-xl bg-slate-50 p-2 text-sm text-slate-700">Nota: {p.nota}</p> : null}
 
       <div className="grid gap-2 sm:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 p-3 text-sm">
+        <div className="min-w-0 rounded-xl border border-slate-200 p-3 text-sm">
           <p className="flex items-center gap-1.5 font-semibold text-slate-800">{w?.entrega === "envio" ? <><Truck className="h-4 w-4" /> Envío</> : <><Store className="h-4 w-4" /> Retira en el local</>}</p>
           {w?.entrega === "envio" ? (
             <>
-              {w.direccion ? <p className="mt-1 text-slate-600">{w.direccion}</p> : null}
+              {w.direccion ? <p className="mt-1 text-slate-600 [overflow-wrap:anywhere]">{coordenadasCortas(w.direccion)}</p> : null}
               {w.ubicacion && mapa(w.ubicacion) ? (
                 <a href={mapa(w.ubicacion)!} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 font-semibold text-[var(--brand)]"><MapPin className="h-4 w-4" /> Ver ubicación</a>
               ) : null}
@@ -135,6 +135,9 @@ function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => vo
     </article>
   );
 }
+
+/** "-25.34157943725586,-57.575164794921875" → "-25.34158, -57.57516": la ubicación de WhatsApp no desborda la tarjeta. */
+const coordenadasCortas = (t: string) => t.replace(/(-?\d{1,3}\.\d{5})\d+\s*,\s*(-?\d{1,3}\.\d{5})\d+/g, "$1, $2");
 
 export default function PedidosWhatsappPage() {
   const activa = useFuncion("pedidos");
