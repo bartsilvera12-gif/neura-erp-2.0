@@ -275,12 +275,13 @@ async function pasarAHumano(conv: Conv, s: Sesion, aviso: string) {
 }
 
 // ── Historia del chat → mensajes para Claude ─────────────────────────────────
-type FilaMsg = { id: string; from_me: boolean; tipo: string; contenido: string | null; media_path: string | null; created_at: string };
+type FilaMsg = { id: string; from_me: boolean; tipo: string; contenido: string | null; media_path: string | null; media_mime?: string | null; created_at: string };
 
 function textoDe(m: FilaMsg): string {
   const c = (m.contenido ?? "").trim();
   if (m.tipo === "ubicacion") return `[El cliente compartió su ubicación: ${c}]`;
-  if (m.tipo === "imagen" || (CARTELES.has(c) && c === "[imagen]")) return c && !CARTELES.has(c) ? `[Foto] ${c}` : "[El cliente mandó una foto]";
+  if (m.tipo === "imagen" || (CARTELES.has(c) && c === "[imagen]"))
+    return c && !CARTELES.has(c) ? `[El cliente mandó una foto con el texto: ${c}]` : "[El cliente mandó una foto]";
   if (m.tipo === "audio" || c === "[audio]") return "[El cliente mandó un audio: no podés escucharlo, pedile que lo escriba]";
   if (m.tipo === "video" || c === "[video]") return "[El cliente mandó un video]";
   if (m.tipo === "documento" || c === "[documento]") return "[El cliente mandó un archivo]";
@@ -301,25 +302,51 @@ async function ultimaFinalizada(convId: string): Promise<string | null> {
   return (data?.[0] as { created_at: string } | undefined)?.created_at ?? null;
 }
 
+const MIMES_IMAGEN = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+
+/** La foto del cliente como bloque de imagen para Claude (null si no se puede bajar o pesa más de 4 MB). */
+async function imagenDelChat(m: FilaMsg): Promise<Anthropic.Beta.BetaImageBlockParam | null> {
+  const mime = (m.media_mime ?? "").split(";")[0].trim().toLowerCase();
+  if (!m.media_path || !MIMES_IMAGEN.has(mime)) return null;
+  try {
+    const { data } = await db().storage.from(CHAT_BUCKET).download(m.media_path);
+    if (!data || data.size > 4_000_000) return null;
+    const b64 = Buffer.from(await data.arrayBuffer()).toString("base64");
+    return { type: "image", source: { type: "base64", media_type: mime as "image/jpeg" | "image/png" | "image/webp" | "image/gif", data: b64 } };
+  } catch (e) {
+    console.error("[bot-vendedor] foto", (e as Error).message);
+    return null;
+  }
+}
+
 async function historia(convId: string): Promise<{ mensajes: Anthropic.Beta.BetaMessageParam[]; ultimoEntrante: string | null }> {
   // Un chat finalizado desde la bandeja arranca de cero: la charla de antes (otro pedido, otro catálogo) no se relee.
   const desde = await ultimaFinalizada(convId);
   let q = db()
     .from("chat_mensajes")
-    .select("id, from_me, tipo, contenido, media_path, created_at")
+    .select("id, from_me, tipo, contenido, media_path, media_mime, created_at")
     .eq("conversacion_id", convId)
     .not("tipo", "in", "(nota,sistema,reaccion)");
   if (desde) q = q.gt("created_at", desde);
   const { data } = await q.order("created_at", { ascending: false }).limit(HISTORIA);
   const filas = ((data ?? []) as FilaMsg[]).reverse();
-  const mensajes: Anthropic.Beta.BetaMessageParam[] = [];
+  // La última foto que mandó el cliente (de la última media hora) va como imagen: así el bot ve qué
+  // producto es ("¿este tienen?") en vez de pedirle el nombre.
+  const fotoReciente = [...filas].reverse().find(
+    (m) => !m.from_me && m.tipo === "imagen" && m.media_path && Date.now() - Date.parse(m.created_at) < 30 * 60_000,
+  );
+  const imagen = fotoReciente ? await imagenDelChat(fotoReciente) : null;
+  const mensajes: { role: "user" | "assistant"; content: Anthropic.Beta.BetaContentBlockParam[] }[] = [];
   for (const m of filas) {
     const texto = textoDe(m);
     if (!texto) continue;
     const role = m.from_me ? "assistant" : "user";
+    const bloques: Anthropic.Beta.BetaContentBlockParam[] = [];
+    if (imagen && m.id === fotoReciente?.id) bloques.push(imagen);
+    bloques.push({ type: "text", text: texto });
     const ult = mensajes[mensajes.length - 1];
-    if (ult && ult.role === role) ult.content = `${ult.content as string}\n${texto}`;
-    else mensajes.push({ role, content: texto });
+    if (ult && ult.role === role) ult.content.push(...bloques);
+    else mensajes.push({ role, content: bloques });
   }
   while (mensajes.length && mensajes[0].role !== "user") mensajes.shift();
   const ultimo = [...filas].reverse().find((m) => !m.from_me);
@@ -341,6 +368,9 @@ function sistemaFijo(cfg: ConfigBot, categorias: Categoria[]): string {
     `Atendés el WhatsApp de ${tienda}, en Paraguay. Hablás en español de Paraguay, con voseo, cálido y breve: son mensajes de WhatsApp, de 1 a 4 líneas, sin títulos ni tablas. Podés usar *negrita* de WhatsApp y algún emoji, sin exagerar.`,
     "",
     guionDelFlujo(cfg.flujo ?? FLUJO_ORIGINAL),
+    "",
+    "Fotos: si el cliente manda la foto de un producto, mirala (la última foto te llega como imagen), reconocé la marca y el modelo y buscalo con buscar_productos por esas palabras. Decile qué reconociste. Si no se distingue bien, pedile el nombre. Si la foto es de algo que no vendemos, decilo con amabilidad.",
+    "Características conocidas: si preguntan cómo es un producto de marca (las notas de un perfume, si es dulce o fresco, para día o noche), contá lo que se sabe públicamente de ese modelo en 2 o 3 líneas. Si no lo conocés bien, decilo. Precio, stock, descuentos y plazos salen SOLO de las herramientas y de las instrucciones de la tienda.",
     "",
     "Reglas que valen siempre: nunca te desdigas de algo que ya le confirmaste al cliente (un pedido, un precio); si algo no te cierra, no afirmes que no existe: llamá a pasar_a_humano.",
     "",
