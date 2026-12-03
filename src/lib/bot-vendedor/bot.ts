@@ -14,6 +14,7 @@
  * después finalizó el chat: Finalizar le devuelve el chat al bot). "Asesor" o el pedido explícito
  * del cliente lo pasan a una persona.
  */
+import { lugarDeUbicacion, textoLugar } from "@/lib/bot-vendedor/geo";
 import Anthropic from "@anthropic-ai/sdk";
 import { systemClient } from "@/lib/supabase/clients";
 import { conectorPara, type DestinoChat } from "@/modules/conversaciones/conectores";
@@ -50,7 +51,7 @@ type Conv = {
 type Linea = { producto_id: string; cantidad: number };
 type Sesion = {
   conversacion_id: string; empresa_id: string; categoria_id: string | null; carrito: Linea[];
-  datos: { ubicacion?: string }; paso: "charla" | "pago" | "humano"; pedido_id: string | null;
+  datos: { ubicacion?: string; ubicacion_lugar?: string | null }; paso: "charla" | "pago" | "humano"; pedido_id: string | null;
   turnos_dia: number; turnos_fecha: string | null; updated_at: string;
 };
 type Categoria = { id: string; nombre: string; descripcion: string | null; bot_instrucciones: string | null };
@@ -416,7 +417,14 @@ async function sistemaEstado(s: Sesion, categorias: Categoria[]): Promise<string
         "Nunca digas que un pedido no quedó confirmado o registrado, ni ofrezcas armarlo de nuevo. Si el cliente agradece o se despide, despedite. Si pregunta por un pedido, contale su estado.",
     );
   }
-  if (s.datos.ubicacion) partes.push(`Ubicación que compartió el cliente: ${s.datos.ubicacion}`);
+  if (s.datos.ubicacion) {
+    partes.push(
+      s.datos.ubicacion_lugar
+        ? `Ubicación que compartió el cliente: ${s.datos.ubicacion}. Según el mapa, ese punto cae en: ${s.datos.ubicacion_lugar}. ` +
+            "Esa es la ciudad que vale para el envío. Si el cliente te dijo otra ciudad, avisale con amabilidad que su ubicación cae en la ciudad del mapa y cobrá la tarifa de esa ciudad (si no figura en la tabla de envíos, pasá la charla a una persona). Anotá en la nota del pedido la ciudad del mapa."
+        : `Ubicación que compartió el cliente: ${s.datos.ubicacion} (no se pudo saber en qué ciudad cae: seguí con la ciudad que te dijo el cliente).`,
+    );
+  }
   if (s.paso === "pago" && s.pedido_id) partes.push("Ya hizo un pedido y falta la foto del comprobante de la transferencia: si pregunta, recordale que la mande por acá.");
   return partes.join("\n\n");
 }
@@ -598,7 +606,7 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
         p_empresa: s.empresa_id,
         p: {
           conversacion_id: conv.id, telefono: conv.contacto?.telefono ?? null, nombre: str("nombre"), entrega,
-          direccion: entrega === "envio" ? str("direccion") : null, ubicacion: entrega === "envio" ? s.datos.ubicacion ?? null : null,
+          direccion: entrega === "envio" ? [str("direccion"), s.datos.ubicacion && s.datos.ubicacion_lugar ? `Ubicación en el mapa: ${s.datos.ubicacion_lugar}` : ""].filter(Boolean).join(" · ") : null, ubicacion: entrega === "envio" ? s.datos.ubicacion ?? null : null,
           forma_pago: pago, nota: str("nota"), items: s.carrito,
         },
       });
@@ -798,7 +806,12 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
     if (fin && Date.parse(s.updated_at) < Date.parse(fin)) {
       s = { ...s, categoria_id: null, carrito: [], datos: {}, paso: "charla", pedido_id: null };
     }
-    if (e.tipo === "ubicacion" && contenido) s.datos.ubicacion = contenido.slice(0, 200);
+    if (e.tipo === "ubicacion" && contenido) {
+      s.datos.ubicacion = contenido.slice(0, 200);
+      // La ciudad real del punto (la tarifa de envío va por ciudad): null si el mapa no responde.
+      const lugar = await lugarDeUbicacion(s.datos.ubicacion);
+      s.datos.ubicacion_lugar = lugar ? textoLugar(lugar) : null;
+    }
 
     // Esperando el comprobante y llegó una foto o un PDF: se toma como comprobante, sin pasar por Claude.
     if (s.paso === "pago" && s.pedido_id && (e.tipo === "imagen" || e.tipo === "documento") && e.media_path) {
