@@ -286,9 +286,9 @@ function textoDe(m: FilaMsg): string {
   return c;
 }
 
-async function historia(convId: string): Promise<{ mensajes: Anthropic.Beta.BetaMessageParam[]; ultimoEntrante: string | null }> {
-  // Un chat finalizado desde la bandeja arranca de cero: la charla de antes (otro pedido, otro catálogo) no se relee.
-  const { data: fin } = await db()
+/** Cuándo se finalizó el chat por última vez desde la bandeja (null si nunca): desde ahí el bot arranca de cero. */
+async function ultimaFinalizada(convId: string): Promise<string | null> {
+  const { data } = await db()
     .from("chat_mensajes")
     .select("created_at")
     .eq("conversacion_id", convId)
@@ -296,7 +296,12 @@ async function historia(convId: string): Promise<{ mensajes: Anthropic.Beta.Beta
     .like("contenido", "✅ Conversación finalizada%")
     .order("created_at", { ascending: false })
     .limit(1);
-  const desde = (fin?.[0] as { created_at: string } | undefined)?.created_at;
+  return (data?.[0] as { created_at: string } | undefined)?.created_at ?? null;
+}
+
+async function historia(convId: string): Promise<{ mensajes: Anthropic.Beta.BetaMessageParam[]; ultimoEntrante: string | null }> {
+  // Un chat finalizado desde la bandeja arranca de cero: la charla de antes (otro pedido, otro catálogo) no se relee.
+  const desde = await ultimaFinalizada(convId);
   let q = db()
     .from("chat_mensajes")
     .select("id, from_me, tipo, contenido, media_path, created_at")
@@ -367,12 +372,15 @@ const ESTADO_PEDIDO: Record<string, string> = {
 type PedidoChat = { etiqueta: string; estado: string; texto: string };
 
 async function pedidosDelChat(convId: string): Promise<PedidoChat[]> {
+  // Los pedidos de antes de finalizar el chat no cuentan: el bot arranca de cero (otro cliente, otra prueba).
+  const fin = await ultimaFinalizada(convId);
+  const hace30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const { data } = await db()
     .from("pedidos_mostrador")
     .select("numero, estado, total, entrega, forma_pago, pago_estado, creado_at, items:pedido_mostrador_items(cantidad, producto_nombre)")
     .eq("conversacion_id", convId)
     .eq("origen", "whatsapp")
-    .gte("creado_at", new Date(Date.now() - 30 * 86_400_000).toISOString())
+    .gte("creado_at", fin && fin > hace30 ? fin : hace30)
     .order("creado_at", { ascending: false })
     .limit(5);
   const filas = (data ?? []) as { numero: number; estado: string; total: number; entrega: string | null; forma_pago: string | null; pago_estado: string | null; creado_at: string; items: { cantidad: number; producto_nombre: string }[] }[];
@@ -784,6 +792,11 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
     if (s.paso === "humano") {
       if (Date.now() - Date.parse(s.updated_at) < HUMANO_MS && !(await finalizadaDespuesDe(conv.id, s.updated_at))) return { respondio: false };
       s.paso = "charla";
+    }
+    // Finalizado desde la bandeja después de la última vuelta del bot: carrito, datos y pedido en curso se olvidan.
+    const fin = await ultimaFinalizada(conv.id);
+    if (fin && Date.parse(s.updated_at) < Date.parse(fin)) {
+      s = { ...s, categoria_id: null, carrito: [], datos: {}, paso: "charla", pedido_id: null };
     }
     if (e.tipo === "ubicacion" && contenido) s.datos.ubicacion = contenido.slice(0, 200);
 
