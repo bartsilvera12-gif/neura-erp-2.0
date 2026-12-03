@@ -162,7 +162,33 @@ function vistaProducto(p: Producto) {
   };
 }
 
-async function productosVendibles(empresaId: string, filtro: { categorias?: string[]; texto?: string; ids?: string[] }, limite = 40): Promise<Producto[]> {
+// Una categoría con más productos que esto no se le pasa entera al bot: se le pide que pregunte y busque.
+const MAX_POR_CATEGORIA = 40;
+
+/** Cuántos productos a la venta (y con stock, si lo controlan) tiene cada categoría. */
+async function contarPorCategoria(empresaId: string, categoriaIds: string[]): Promise<Map<string, number>> {
+  const cuentas = await Promise.all(
+    categoriaIds.map(async (id) => {
+      const { count } = await db()
+        .from("productos")
+        .select("id", { count: "exact", head: true })
+        .eq("empresa_id", empresaId)
+        .eq("activo", true)
+        .eq("es_vendible", true)
+        .neq("tipo_producto", "materia_prima")
+        .eq("categoria_principal_id", id)
+        .or("controla_stock.eq.false,tipo_producto.eq.menu,stock_actual.gt.0");
+      return [id, count ?? 0] as const;
+    }),
+  );
+  return new Map(cuentas);
+}
+
+async function productosVendibles(
+  empresaId: string,
+  filtro: { categorias?: string[]; texto?: string; ids?: string[]; precioMax?: number },
+  limite = MAX_POR_CATEGORIA,
+): Promise<Producto[]> {
   let q = db()
     .from("productos")
     .select(COLS_PRODUCTO)
@@ -173,9 +199,11 @@ async function productosVendibles(empresaId: string, filtro: { categorias?: stri
   if (filtro.ids) q = q.in("id", filtro.ids);
   if (filtro.categorias) q = q.in("categoria_principal_id", filtro.categorias.length ? filtro.categorias : ["00000000-0000-0000-0000-000000000000"]);
   if (filtro.texto) {
-    const t = filtro.texto.replace(/[%,()*]/g, " ").trim().slice(0, 60);
-    if (t) q = q.or(`nombre.ilike.%${t}%,descripcion.ilike.%${t}%`);
+    // Cada palabra tiene que aparecer, en cualquier orden ("khamrah lattafa" = "LATTAFA KHAMRAH EDP 100ML").
+    const palabras = filtro.texto.replace(/[%,()*.:"']/g, " ").split(/\s+/).filter((w) => w.length >= 2).slice(0, 6);
+    for (const w of palabras) q = q.or(`nombre.ilike.%${w}%,descripcion.ilike.%${w}%`);
   }
+  if (filtro.precioMax && filtro.precioMax > 0) q = q.lte("precio_venta", filtro.precioMax);
   const { data, error } = await q.order("destacado", { ascending: false }).order("nombre").limit(limite);
   if (error) console.error("[bot-vendedor] productos", error.message);
   return (data ?? []) as Producto[];
@@ -389,8 +417,14 @@ export const HERRAMIENTAS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "buscar_productos",
-    description: "Busca productos por nombre o descripción en todas las categorías. Usala cuando el cliente pide algo puntual.",
-    input_schema: obj({ texto: { type: "string" } }, ["texto"]),
+    description: "Busca productos por nombre o descripción en todas las categorías (todas las palabras tienen que aparecer, en cualquier orden). Usala cuando el cliente pide algo puntual: una marca, un modelo, un tamaño.",
+    input_schema: obj(
+      {
+        texto: { type: "string", description: "Palabras a buscar, por ejemplo \"lattafa khamrah\" o \"tester dior\". Vacío para buscar solo por precio." },
+        precio_max: { type: "integer", description: "Precio máximo en guaraníes si el cliente dio un presupuesto; 0 si no." },
+      },
+      ["texto", "precio_max"],
+    ),
     strict: true,
   },
   {
@@ -466,23 +500,31 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
   const str = (k: string) => (typeof input[k] === "string" ? (input[k] as string).trim() : "");
   switch (nombre) {
     case "ver_categorias": {
-      const prods = await productosVendibles(s.empresa_id, { categorias: categorias.map((c) => c.id) }, 1000);
-      return categorias.map((c) => ({ categoria: c.nombre, productos: prods.filter((p) => p.categoria_principal_id === c.id && conStock(p)).length }));
+      const cuentas = await contarPorCategoria(s.empresa_id, categorias.map((c) => c.id));
+      return categorias.map((c) => ({ categoria: c.nombre, productos: cuentas.get(c.id) ?? 0 }));
     }
     case "elegir_categoria": {
       const cat = buscarCategoria(categorias, str("categoria"));
       if (!cat) return { error: `No existe esa categoría. Las categorías son: ${categorias.map((c) => c.nombre).join(", ")}` };
       s.categoria_id = cat.id;
       const prods = (await productosVendibles(s.empresa_id, { categorias: [cat.id] })).filter(conStock);
+      const total = prods.length < MAX_POR_CATEGORIA ? prods.length : (await contarPorCategoria(s.empresa_id, [cat.id])).get(cat.id) ?? prods.length;
       return {
         ahora_sos: `el vendedor de ${cat.nombre}`,
         instrucciones: cat.bot_instrucciones?.trim() || null,
         productos: prods.map(vistaProducto),
         ...(prods.length ? {} : { aviso: "Esta categoría no tiene productos con stock ahora." }),
+        ...(total > prods.length
+          ? {
+              aviso: `Esta categoría tiene ${total} productos y acá ves solo ${prods.length} de muestra: no le digas al cliente que no hay algo sin buscarlo. Preguntale qué busca (marca, modelo, para quién, presupuesto) y usá buscar_productos.`,
+            }
+          : {}),
       };
     }
     case "buscar_productos": {
-      const prods = await productosVendibles(s.empresa_id, { categorias: categorias.map((c) => c.id), texto: str("texto") }, 15);
+      const precioMax = Math.max(0, Math.floor(Number(input.precio_max) || 0));
+      if (!str("texto") && !precioMax) return { error: "Decime qué buscar (palabras o un precio máximo)." };
+      const prods = await productosVendibles(s.empresa_id, { categorias: categorias.map((c) => c.id), texto: str("texto"), precioMax }, 15);
       return prods.length ? prods.map((p) => ({ ...vistaProducto(p), categoria: categorias.find((c) => c.id === p.categoria_principal_id)?.nombre ?? null })) : { resultado: "No hay productos con ese nombre." };
     }
     case "enviar_foto": {
