@@ -103,9 +103,11 @@ begin
       dt := pw_plano(d->>'titular');
       if length(v_cta) >= 4 and ((length(dc) >= 4 and right(dc, 4) = right(v_cta, 4)) or (length(da) >= 4 and right(da, 4) = right(v_cta, 4))) then
         v_destino := true;
-      elsif length(v_doc) >= 5 and v_doc = dd then
+      -- Si el comprobante trae el número de cuenta, ese número manda: el mismo titular puede tener otra
+      -- cuenta en otro banco (pasó: misma persona, Familiar en vez de Basa). Nombre y CI, solo sin cuenta.
+      elsif length(v_cta) < 4 and length(v_doc) >= 5 and v_doc = dd then
         v_destino := true;
-      elsif length(v_tit) >= 3 and length(dt) >= 3 then
+      elsif length(v_cta) < 4 and length(v_tit) >= 3 and length(dt) >= 3 then
         -- El nombre en cualquier orden: al menos dos palabras del titular (o la única que tenga).
         select count(*), count(*) filter (where position(w in v_tit) > 0) into v_palabras, v_coinciden
           from unnest(string_to_array(dt, ' ')) w where length(w) >= 3;
