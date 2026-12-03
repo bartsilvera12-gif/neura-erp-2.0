@@ -65,6 +65,8 @@ export type EntranteVendedor = {
   conversacion_id: string; mensaje_id: string; tipo: string; contenido: string | null; media_path?: string | null; media_mime?: string | null;
   /** Por QR: el archivo de una foto que llegó después del mensaje (el epígrafe, si tenía, ya se contestó). */
   archivoTardio?: boolean;
+  /** Por QR: el texto de una foto (o archivo) cuyo archivo todavía no llegó: se contesta cuando llegue. */
+  media_pendiente?: boolean;
 };
 
 // ── Lecturas ─────────────────────────────────────────────────────────────────
@@ -868,6 +870,8 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
     // Por QR la foto llega en dos tiempos: primero el cartel "[imagen]" y después el archivo, que vuelve a
     // llamar acá con media_path. Se contesta recién con el archivo (si no, se contestaría dos veces).
     if (!e.media_path && (contenido === "[imagen]" || contenido === "[documento]")) return { respondio: false };
+    // Con epígrafe ("¿tienen este?") también se espera el archivo: si no, el bot contesta sin ver la foto.
+    if (e.media_pendiente && !e.media_path) return { respondio: false };
 
     if (!(await tomarTurno(conv))) return { respondio: false };
     convId = conv.id;
@@ -894,7 +898,15 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
       return { respondio: true };
     }
     // La foto con epígrafe ya se contestó cuando llegó el texto: el archivo solo servía como comprobante.
-    if (e.archivoTardio && contenido) return { respondio: false };
+    // Si el bot ya contestó después de este mensaje (ej. por otro mensaje del cliente), no se repite.
+    if (e.archivoTardio) {
+      const { data: fila } = await db().from("chat_mensajes").select("created_at").eq("id", e.mensaje_id).maybeSingle();
+      const desde = (fila as { created_at: string } | null)?.created_at;
+      if (desde) {
+        const { data: despues } = await db().from("chat_mensajes").select("id").eq("conversacion_id", conv.id).eq("from_me", true).neq("tipo", "nota").gt("created_at", desde).limit(1);
+        if (despues?.length) return { respondio: false };
+      }
+    }
 
     const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Asuncion" });
     if (s.turnos_fecha !== hoy) {

@@ -36,6 +36,8 @@ export type EntranteNormalizado = {
   anuncio?: { id: string; titulo: string | null } | null;
   /** Por QR: lo mandó alguien del equipo desde el WhatsApp del celular (no es del cliente). */
   desde_celular?: boolean;
+  /** Por QR: trae una foto o un archivo que el puente sube aparte, unos segundos después. */
+  media_pendiente?: boolean;
 };
 export type EstadoNormalizado = { externo_id: string; estado: EstadoEntrega; error?: string | null };
 export type Normalizado = { entrantes: EntranteNormalizado[]; estados: EstadoNormalizado[] };
@@ -271,6 +273,7 @@ function baileys(payload: unknown): Normalizado {
       fecha: Number.isFinite(seg) && seg > 0 ? new Date(seg * 1000).toISOString() : null,
       anuncio: delCelular ? null : anuncioId ? { id: anuncioId, titulo: txt(r?.headline, 200) ?? txt(r?.body, 200) } : null,
       ...(delCelular ? { desde_celular: true } : {}),
+      ...(tipoMedia ? { media_pendiente: true } : {}),
     }],
     estados: [],
   };

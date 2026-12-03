@@ -197,7 +197,7 @@ export async function procesarEvento(eventoId: number, proveedor: ProveedorWebho
         if (!sorteos.respondio) {
           await botVendedor({
             conversacion_id: r.conversacion_id, mensaje_id: r.mensaje_id, tipo, contenido: e.contenido ?? null,
-            media_path: media?.path ?? null, media_mime: media?.mime ?? null,
+            media_path: media?.path ?? null, media_mime: media?.mime ?? null, media_pendiente: !!e.media_pendiente && !media,
           });
         }
       }
