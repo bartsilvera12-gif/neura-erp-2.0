@@ -287,13 +287,23 @@ function textoDe(m: FilaMsg): string {
 }
 
 async function historia(convId: string): Promise<{ mensajes: Anthropic.Beta.BetaMessageParam[]; ultimoEntrante: string | null }> {
-  const { data } = await db()
+  // Un chat finalizado desde la bandeja arranca de cero: la charla de antes (otro pedido, otro catálogo) no se relee.
+  const { data: fin } = await db()
+    .from("chat_mensajes")
+    .select("created_at")
+    .eq("conversacion_id", convId)
+    .eq("tipo", "nota")
+    .like("contenido", "✅ Conversación finalizada%")
+    .order("created_at", { ascending: false })
+    .limit(1);
+  const desde = (fin?.[0] as { created_at: string } | undefined)?.created_at;
+  let q = db()
     .from("chat_mensajes")
     .select("id, from_me, tipo, contenido, media_path, created_at")
     .eq("conversacion_id", convId)
-    .not("tipo", "in", "(nota,sistema,reaccion)")
-    .order("created_at", { ascending: false })
-    .limit(HISTORIA);
+    .not("tipo", "in", "(nota,sistema,reaccion)");
+  if (desde) q = q.gt("created_at", desde);
+  const { data } = await q.order("created_at", { ascending: false }).limit(HISTORIA);
   const filas = ((data ?? []) as FilaMsg[]).reverse();
   const mensajes: Anthropic.Beta.BetaMessageParam[] = [];
   for (const m of filas) {
