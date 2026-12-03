@@ -19,17 +19,27 @@ const POR_DEFECTO = {
 
 async function leer(empresaId: string) {
   const db = systemClient();
-  const [cfg, cats, prods, canales] = await Promise.all([
+  const [cfg, cats, canales] = await Promise.all([
     db.from("bot_vendedor_config").select("*").eq("empresa_id", empresaId).maybeSingle(),
     db.from("categorias_productos").select("id, nombre, activo, bot_visible, bot_instrucciones").eq("empresa_id", empresaId).eq("activo", true).order("nombre"),
-    db.from("productos").select("categoria_principal_id").eq("empresa_id", empresaId).eq("activo", true).eq("es_vendible", true),
     db.from("chat_canales").select("id, nombre, proveedor, activo").eq("empresa_id", empresaId).eq("tipo", "whatsapp").neq("proveedor", "simulador").order("created_at"),
   ]);
   if (cfg.error || cats.error) throw new Error(cfg.error?.message ?? cats.error?.message);
-  const cuenta = new Map<string, number>();
-  for (const p of (prods.data ?? []) as { categoria_principal_id: string | null }[]) {
-    if (p.categoria_principal_id) cuenta.set(p.categoria_principal_id, (cuenta.get(p.categoria_principal_id) ?? 0) + 1);
-  }
+  // Un conteo por categoría: traer las filas se cortaba en 1.000 y una categoría grande salía en 0.
+  const cuenta = new Map<string, number>(
+    await Promise.all(
+      ((cats.data ?? []) as { id: string }[]).map(async (c) => {
+        const { count } = await db
+          .from("productos")
+          .select("id", { count: "exact", head: true })
+          .eq("empresa_id", empresaId)
+          .eq("activo", true)
+          .eq("es_vendible", true)
+          .eq("categoria_principal_id", c.id);
+        return [c.id, count ?? 0] as const;
+      }),
+    ),
+  );
   const { empresa_id: _e, updated_at: _u, updated_by: _b, ...config } = (cfg.data ?? { ...POR_DEFECTO }) as Record<string, unknown>;
   return {
     config,
