@@ -521,7 +521,7 @@ export const HERRAMIENTAS: Anthropic.Beta.BetaToolUnion[] = [
   { name: "ver_carrito", description: "Muestra el carrito con el total.", input_schema: obj({}, []), strict: true },
   {
     name: "confirmar_pedido",
-    description: "Registra el pedido con el carrito. Solo después de mostrar el resumen y que el cliente diga que sí. Si se paga por transferencia, el pedido queda RESERVADO y recién se confirma cuando llega y se verifica el comprobante.",
+    description: "Registra el pedido con el carrito, cuando el cliente ya dijo que lo quiere y tenés los datos (si las instrucciones de la tienda no piden cierre directo, mostrale antes el resumen y esperá su sí). Si se paga por transferencia, el pedido queda RESERVADO y recién se confirma cuando llega y se verifica el comprobante.",
     input_schema: obj(
       {
         nombre: { type: "string", description: "Nombre de quien recibe o retira" },
@@ -529,12 +529,14 @@ export const HERRAMIENTAS: Anthropic.Beta.BetaToolUnion[] = [
         direccion: { type: "string", description: "Dirección y referencias para el envío. Vacío si retira." },
         forma_pago: { type: "string", enum: ["al_recibir", "transferencia"] },
         nota: { type: "string", description: "Aclaraciones del cliente (horario, talle, color). Vacío si no hay." },
+        factura_nombre: { type: "string", description: "Si quiere factura: nombre o razón social para la factura. Vacío si no quiere factura." },
+        factura_ruc: { type: "string", description: "Si quiere factura: RUC (con dígito verificador) o CI. Vacío si no quiere factura." },
         pago_total: {
           type: "boolean",
           description: "true si este pedido se paga COMPLETO por transferencia aunque la tienda cobre seña (por ejemplo, envío al interior por encomienda, si las instrucciones de la tienda lo dicen). false en los demás casos.",
         },
       },
-      ["nombre", "entrega", "direccion", "forma_pago", "nota", "pago_total"],
+      ["nombre", "entrega", "direccion", "forma_pago", "nota", "factura_nombre", "factura_ruc", "pago_total"],
     ),
     strict: true,
   },
@@ -662,7 +664,9 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
         p: {
           conversacion_id: conv.id, telefono: conv.contacto?.telefono ?? null, nombre: str("nombre"), entrega,
           direccion: entrega === "envio" ? [str("direccion"), s.datos.ubicacion && s.datos.ubicacion_lugar ? `Ubicación en el mapa: ${s.datos.ubicacion_lugar}` : ""].filter(Boolean).join(" · ") : null, ubicacion: entrega === "envio" ? s.datos.ubicacion ?? null : null,
-          forma_pago: pago, nota: str("nota"), items: s.carrito,
+          forma_pago: pago, items: s.carrito,
+          // La factura va en la nota, bien visible para quien cobra en la caja.
+          nota: [str("factura_nombre") || str("factura_ruc") ? `🧾 FACTURA a nombre de ${str("factura_nombre") || "(sin nombre)"} · RUC/CI ${str("factura_ruc") || "(sin dato)"}` : "", str("nota")].filter(Boolean).join(" · "),
         },
       });
       if (error || !data) return { error: error?.message ?? "No se pudo crear el pedido." };

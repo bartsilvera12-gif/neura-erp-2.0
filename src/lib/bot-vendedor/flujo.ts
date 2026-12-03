@@ -52,7 +52,7 @@ export const TIPOS_PASO: Record<TipoPaso, { nombre: string; color: string; regla
   },
   confirmar: {
     nombre: "Resumen y confirmar", color: "#16a34a",
-    regla: "Antes de confirmar tenés que tener el nombre, envío o retiro (y la dirección si es envío) y la forma de pago, aunque no haya un paso para cada cosa. Recién cuando el cliente elige confirmar, llamá a confirmar_pedido. Si paga por transferencia, pasale los datos de la cuenta y pedile la foto del comprobante.",
+    regla: "Antes de confirmar tenés que tener el nombre, envío o retiro (y la dirección si es envío) y la forma de pago, aunque no haya un paso para cada cosa. Llamá a confirmar_pedido cuando el cliente ya dijo que sí (\"dale\", \"lo quiero\", \"sí\" valen) y tenés esos datos; si las instrucciones de la tienda piden cierre directo, no hace falta una pregunta extra de \"¿lo confirmo?\". Si paga por transferencia, pasale los datos de la cuenta y pedile la foto del comprobante.",
     instruccion: "Mostrá el resumen con el total y ofrecé *1* · Confirmar pedido, *2* · Cambiar algo.",
   },
   despedida: {
