@@ -77,7 +77,14 @@ export type DatosPedidoWhatsapp = {
   pago_estado: "pendiente" | "comprobante" | null;
   comprobante_path: string | null;
   comprobante_mime: string | null;
-  comprobante_lectura: { es_comprobante?: boolean; monto?: number | null; fecha?: string | null; referencia?: string | null; banco_origen?: string | null; titular_origen?: string | null } | null;
+  comprobante_lectura: {
+    es_comprobante?: boolean; monto?: number | null; fecha?: string | null; referencia?: string | null; banco_origen?: string | null; titular_origen?: string | null;
+    // Receta 181: lo que la base comparó contra el pedido.
+    verificacion?: {
+      ok: boolean; legible: boolean; monto: boolean; fecha: boolean; destino: boolean; referencia: boolean; repetida: boolean;
+      monto_leido: number | null; monto_esperado?: number | null; sena_pct?: number | null; motivos: string[];
+    };
+  } | null;
   comprobante_at: string | null;
   /** URL firmada (la agrega GET /api/pedidos-mostrador/whatsapp) */
   comprobante_url?: string | null;

@@ -39,7 +39,7 @@ type Cuenta = { banco?: string; titular?: string; cuenta?: string; documento?: s
 export type ConfigBot = {
   empresa_id: string; activo: boolean; canal_id: string | null; tienda: string | null; instrucciones: string | null;
   envio_activo: boolean; envio_texto: string | null; retiro_activo: boolean; retiro_texto: string | null;
-  pago_al_recibir: boolean; pago_transferencia: boolean; cuentas: Cuenta[];
+  pago_al_recibir: boolean; pago_transferencia: boolean; cuentas: Cuenta[]; sena_pct?: number | null;
   /** El flujo activo (receta 173); sin flujo activo, el de fábrica. */
   flujo?: Flujo;
 };
@@ -353,6 +353,9 @@ function sistemaFijo(cfg: ConfigBot, categorias: Categoria[]): string {
     !cfg.envio_activo && cfg.retiro_activo ? "La tienda NO hace envíos: no los ofrezcas ni preguntes envío o retiro; es siempre retiro en el local." : null,
     cfg.pago_al_recibir && !cfg.pago_transferencia ? "La única forma de pago es al recibir: no preguntes cómo quiere pagar ni ofrezcas transferencia; avisale que paga al recibir." : null,
     !cfg.pago_al_recibir && cfg.pago_transferencia ? "La única forma de pago es transferencia: no preguntes cómo quiere pagar; avisale que es por transferencia." : null,
+    cfg.pago_transferencia && senaPct(cfg) < 100
+      ? `Por transferencia se paga una SEÑA del ${senaPct(cfg)}% del total de productos al hacer el pedido; el resto (${100 - senaPct(cfg)}%) se paga al recibir o retirar${cfg.envio_activo ? ", junto con el envío" : ""}. En el resumen antes de confirmar mostrá: total de productos, seña a transferir ahora y saldo a pagar al recibir.`
+      : null,
     ].filter((x): x is string => !!x),
     "",
     `Formas de pago (valor para confirmar_pedido):\n${pago || "- al_recibir"}`,
@@ -626,7 +629,9 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
         pedido: ped.etiqueta,
         total: gs(Number(ped.total)),
         siguiente: pago === "transferencia"
-          ? `Pasale los datos para transferir y pedile la foto del comprobante por este chat:\n${textoCuentas(cfg.cuentas)}`
+          ? senaPct(cfg) < 100
+            ? `Pedile que transfiera la seña de ${gs(montoSena(cfg, Number(ped.total)))} (${senaPct(cfg)}% del total) y que mande la foto del comprobante por este chat. El saldo, ${gs(Number(ped.total) - montoSena(cfg, Number(ped.total)))}, lo paga al recibir. Datos para transferir:\n${textoCuentas(cfg.cuentas)}`
+            : `Pasale los datos para transferir y pedile la foto del comprobante por este chat:\n${textoCuentas(cfg.cuentas)}`
           : "Confirmale el pedido con su número y contale que la tienda lo prepara y le avisa.",
       };
     }
@@ -664,6 +669,10 @@ function desdiceUnPedido(t: string): boolean {
   const x = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[*_]/g, "");
   return /no (quedo|fue|se|esta) (confirmad|registrad|guardad|creado)|no se registro|no quedo (confirmad|registrad)|corregir un error|armar(lo|la)? de nuevo|armalo de nuevo/.test(x);
 }
+
+const senaPct = (cfg: ConfigBot) => Math.min(100, Math.max(1, Math.round(Number(cfg.sena_pct) || 100)));
+/** Lo que se transfiere al pedir: el total o la seña (igual que la receta 181: hacia arriba). */
+const montoSena = (cfg: ConfigBot, total: number) => Math.ceil((total * senaPct(cfg)) / 100);
 
 function textoCuentas(cuentas: Cuenta[]): string {
   if (!cuentas.length) return "(La tienda no cargó cuentas: decile que en breve le pasan los datos y llamá a pasar_a_humano.)";
@@ -756,9 +765,15 @@ async function tomarComprobante(conv: Conv, s: Sesion, e: EntranteVendedor): Pro
   s.paso = "charla";
   await guardarSesion(s);
   const l = lectura as { es_comprobante?: boolean; monto?: number | null } | null;
+  // Receta 181: la base compara monto, fecha, cuenta de destino y número de operación.
+  const v = (data as { verificacion?: { ok: boolean; legible: boolean; motivos: string[]; monto_leido: number | null; monto_esperado?: number } }).verificacion;
   const aviso = l && l.es_comprobante === false
     ? `Recibí la imagen, pero no parece un comprobante de transferencia. Si ya transferiste, mandame la captura del comprobante del pedido *${ped.etiqueta}*. 🙏`
-    : `¡Gracias! Recibimos el comprobante del pedido *${ped.etiqueta}*. Lo verificamos y la tienda te avisa por acá cuando esté listo. 🙌`;
+    : v?.ok
+      ? `✅ ¡Listo! Verificamos tu transferencia de *${gs(Number(v.monto_leido))}* para el pedido *${ped.etiqueta}*. La tienda lo prepara y te avisa por acá el día de entrega. 🙌`
+      : v?.legible && v.motivos?.length
+        ? `Recibimos el comprobante del pedido *${ped.etiqueta}*, pero hay algo que revisar: ${v.motivos.map((m) => m.charAt(0).toLowerCase() + m.slice(1)).join("; ")}. Una persona del equipo lo revisa y te escribe por acá. 🙏`
+        : `¡Gracias! Recibimos el comprobante del pedido *${ped.etiqueta}*. Lo verificamos y la tienda te avisa por acá cuando esté listo. 🙌`;
   await enviar(conv, aviso);
 }
 

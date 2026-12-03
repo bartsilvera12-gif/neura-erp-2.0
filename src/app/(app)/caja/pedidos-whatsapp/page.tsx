@@ -9,7 +9,7 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Loader2, MapPin, MessageCircle, Receipt, RotateCw, Send, Store, Truck, X } from "lucide-react";
+import { CheckCircle2, Loader2, MapPin, MessageCircle, Receipt, RotateCw, Send, Store, TriangleAlert, Truck, X } from "lucide-react";
 import { apiFetch } from "@/lib/api/client-fetch";
 import { useFuncion } from "@/lib/sesion/ContextoUsuario";
 import { EncabezadoPagina } from "@/components/EncabezadoPagina";
@@ -25,6 +25,16 @@ const mapa = (u: string) => {
   return m ? `https://www.google.com/maps?q=${m[1]},${m[2]}` : null;
 };
 
+/** Un control de la verificación del comprobante (receta 181): ✓ verde o ✗ ámbar. */
+function Control({ ok, texto }: { ok: boolean; texto: string }) {
+  return (
+    <li className={`flex items-start gap-1 ${ok ? "text-emerald-700" : "text-amber-800"}`}>
+      {ok ? <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" /> : <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
+      <span className="[overflow-wrap:anywhere]">{texto}</span>
+    </li>
+  );
+}
+
 function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => void }) {
   const w = p.whatsapp;
   const [busy, setBusy] = useState<string | null>(null);
@@ -34,7 +44,8 @@ function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => vo
   const est = ESTADOS_PEDIDO_MOSTRADOR[p.estado] ?? ESTADOS_PEDIDO_MOSTRADOR.whatsapp;
   const esperando = p.estado === "whatsapp";
   const lect = w?.comprobante_lectura ?? null;
-  const montoOk = lect?.monto != null && Number(lect.monto) >= Number(p.total);
+  const ver = lect?.verificacion ?? null;
+  const montoOk = ver ? ver.monto : lect?.monto != null && Number(lect.monto) >= Number(p.total);
 
   async function accion(a: "a_caja" | "anular") {
     setBusy(a);
@@ -84,18 +95,32 @@ function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => vo
             </>
           ) : null}
         </div>
-        <div className="rounded-xl border border-slate-200 p-3 text-sm">
+        <div className="min-w-0 rounded-xl border border-slate-200 p-3 text-sm">
           <p className="flex items-center gap-1.5 font-semibold text-slate-800"><Receipt className="h-4 w-4" /> {w?.forma_pago === "transferencia" ? "Transferencia" : "Paga al recibir"}</p>
           {w?.forma_pago === "transferencia" ? (
             w.pago_estado === "comprobante" ? (
               <div className="mt-1 space-y-1 text-slate-600">
                 {w.comprobante_url ? <a href={w.comprobante_url} target="_blank" rel="noreferrer" className="font-semibold text-[var(--brand)]">Ver comprobante</a> : <p>Comprobante recibido</p>}
-                {lect?.monto != null ? (
+                {ver ? (
+                  <>
+                    <p className={`flex items-center gap-1 font-semibold ${ver.ok ? "text-emerald-700" : "text-amber-800"}`}>
+                      {ver.ok ? <><CheckCircle2 className="h-4 w-4" /> Comprobante verificado</> : <><TriangleAlert className="h-4 w-4" /> Revisar comprobante</>}
+                    </p>
+                    {ver.legible ? (
+                      <ul className="space-y-0.5 text-xs">
+                        <Control ok={ver.monto} texto={`Monto ${ver.monto_leido != null ? formatGs(Number(ver.monto_leido)) : "sin leer"}${ver.monto_esperado != null ? ` (corresponde ${formatGs(Number(ver.monto_esperado))}${ver.sena_pct && ver.sena_pct < 100 ? `, seña ${ver.sena_pct}%` : ""})` : ""}`} />
+                        <Control ok={ver.fecha} texto={`Fecha ${lect?.fecha ?? "sin leer"}`} />
+                        <Control ok={ver.destino} texto="Cuenta de destino de la tienda" />
+                        <Control ok={ver.referencia} texto={ver.repetida ? `Op. ${lect?.referencia ?? ""} ya usada en otro pedido` : `Op. ${lect?.referencia ?? "sin leer"}`} />
+                      </ul>
+                    ) : <p className="text-xs text-amber-800">{ver.motivos[0] ?? "No se pudo leer"}</p>}
+                  </>
+                ) : lect?.monto != null ? (
                   <p className={montoOk ? "text-emerald-700" : "text-amber-800"}>
                     Leído: {formatGs(Number(lect.monto))}{lect.fecha ? ` · ${lect.fecha}` : ""}{lect.referencia ? ` · op. ${lect.referencia}` : ""}{montoOk ? "" : " (no alcanza el total)"}
                   </p>
                 ) : lect?.es_comprobante === false ? <p className="text-amber-800">La imagen no parece un comprobante</p> : null}
-                <p className="text-xs text-slate-500">Verificalo en el banco antes de entregar.</p>
+                <p className="text-xs text-slate-500">Igual confirmalo en el banco antes de entregar.</p>
               </div>
             ) : <p className="mt-1 text-amber-800">Esperando el comprobante</p>
           ) : null}

@@ -74,6 +74,7 @@ const cuerpo = z.object({
     pago_al_recibir: z.boolean(),
     pago_transferencia: z.boolean(),
     cuentas: z.array(z.object({ banco: texto(80), titular: texto(120), cuenta: texto(60), documento: texto(30), alias: texto(80) })).max(6),
+    sena_pct: z.number().int().min(1).max(100).optional(), // receta 181: % que se transfiere al pedir
   }),
   categorias: z.array(z.object({ id: z.string().uuid(), bot_visible: z.boolean(), bot_instrucciones: texto(3000) })).max(300),
 });
