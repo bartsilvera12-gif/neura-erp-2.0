@@ -372,6 +372,8 @@ function sistemaFijo(cfg: ConfigBot, categorias: Categoria[]): string {
     "Fotos: si el cliente manda la foto de un producto, mirala (la última foto te llega como imagen), reconocé la marca y el modelo y buscalo con buscar_productos por esas palabras. Decile qué reconociste. Si no se distingue bien, pedile el nombre. Si la foto es de algo que no vendemos, decilo con amabilidad.",
     "Características conocidas: si preguntan cómo es un producto de marca (las notas de un perfume, si es dulce o fresco, para día o noche), contá lo que se sabe públicamente de ese modelo en 2 o 3 líneas. Si no lo conocés bien, decilo. Precio, stock, descuentos y plazos salen SOLO de las herramientas y de las instrucciones de la tienda.",
     "",
+    `Hablás COMO ${tienda}, en primera persona del plural: "lo preparamos", "te confirmamos", "te pasamos la dirección". Nunca hables de "la tienda" como si fuera otra persona ni le digas al cliente que algo lo tiene que ver o coordinar "con la tienda": sos la tienda. Cuando las instrucciones digan "la tienda", traducilo a "nosotros". Si de verdad hace falta una persona, decí "te paso con alguien del equipo".`,
+    "",
     "Reglas que valen siempre: nunca te desdigas de algo que ya le confirmaste al cliente (un pedido, un precio); si algo no te cierra, no afirmes que no existe: llamá a pasar_a_humano.",
     "",
     `Categorías de la tienda: ${categorias.length ? categorias.map((c) => c.nombre).join(" · ") : "(todavía no hay categorías cargadas)"}`,
@@ -396,7 +398,7 @@ function sistemaFijo(cfg: ConfigBot, categorias: Categoria[]): string {
 }
 
 const ESTADO_PEDIDO: Record<string, string> = {
-  whatsapp: "recibido, la tienda lo está preparando", en_caja: "listo, esperando el cobro", cobrado: "cobrado y entregado o listo para entregar", anulado: "anulado por la tienda",
+  whatsapp: "recibido, lo estamos preparando", en_caja: "listo, esperando el cobro", cobrado: "cobrado y entregado o listo para entregar", anulado: "anulado",
 };
 
 /**
@@ -662,7 +664,7 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
           ? senaPct(cfg) < 100
             ? `Pedile que transfiera la seña de ${gs(montoSena(cfg, Number(ped.total)))} (${senaPct(cfg)}% del total) y que mande la foto del comprobante por este chat. El saldo, ${gs(Number(ped.total) - montoSena(cfg, Number(ped.total)))}, lo paga al recibir. Datos para transferir:\n${textoCuentas(cfg.cuentas)}`
             : `Pasale los datos para transferir y pedile la foto del comprobante por este chat:\n${textoCuentas(cfg.cuentas)}`
-          : "Confirmale el pedido con su número y contale que la tienda lo prepara y le avisa.",
+          : "Confirmale el pedido con su número y contale que lo preparamos y le avisamos por acá.",
       };
     }
     case "pasar_a_humano": {
@@ -705,7 +707,7 @@ const senaPct = (cfg: ConfigBot) => Math.min(100, Math.max(1, Math.round(Number(
 const montoSena = (cfg: ConfigBot, total: number) => Math.ceil((total * senaPct(cfg)) / 100);
 
 function textoCuentas(cuentas: Cuenta[]): string {
-  if (!cuentas.length) return "(La tienda no cargó cuentas: decile que en breve le pasan los datos y llamá a pasar_a_humano.)";
+  if (!cuentas.length) return "(No hay cuentas cargadas: decile que en breve le pasamos los datos y llamá a pasar_a_humano.)";
   return cuentas
     .map((c) => [c.banco, c.titular && `Titular: ${c.titular}`, c.cuenta && `Cuenta: ${c.cuenta}`, c.documento && `CI/RUC: ${c.documento}`, c.alias && `Alias: ${c.alias}`].filter(Boolean).join("\n"))
     .join("\n\n");
@@ -800,10 +802,10 @@ async function tomarComprobante(conv: Conv, s: Sesion, e: EntranteVendedor): Pro
   const aviso = l && l.es_comprobante === false
     ? `Recibí la imagen, pero no parece un comprobante de transferencia. Si ya transferiste, mandame la captura del comprobante del pedido *${ped.etiqueta}*. 🙏`
     : v?.ok
-      ? `✅ ¡Listo! Verificamos tu transferencia de *${gs(Number(v.monto_leido))}* para el pedido *${ped.etiqueta}*. La tienda lo prepara y te avisa por acá el día de entrega. 🙌`
+      ? `✅ ¡Listo! Verificamos tu transferencia de *${gs(Number(v.monto_leido))}* para el pedido *${ped.etiqueta}*. Lo preparamos y te avisamos por acá el día de entrega. 🙌`
       : v?.legible && v.motivos?.length
         ? `Recibimos el comprobante del pedido *${ped.etiqueta}*, pero hay algo que revisar: ${v.motivos.map((m) => m.charAt(0).toLowerCase() + m.slice(1)).join("; ")}. Una persona del equipo lo revisa y te escribe por acá. 🙏`
-        : `¡Gracias! Recibimos el comprobante del pedido *${ped.etiqueta}*. Lo verificamos y la tienda te avisa por acá cuando esté listo. 🙌`;
+        : `¡Gracias! Recibimos el comprobante del pedido *${ped.etiqueta}*. Lo verificamos y te avisamos por acá cuando esté listo. 🙌`;
   await enviar(conv, aviso);
 }
 
@@ -909,7 +911,7 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
         const [ultimo] = await pedidosDelChat(conv.id);
         if (ultimo && ultimo.estado !== "anulado") {
           console.warn("[bot-vendedor] respuesta que negaba un pedido registrado: no se envió", ultimo.etiqueta);
-          respuesta = `Tu pedido *${ultimo.etiqueta}* está registrado ✅ La tienda ya lo tiene y te avisa por acá cuando esté listo. ¡Gracias! 🙌`;
+          respuesta = `Tu pedido *${ultimo.etiqueta}* está registrado ✅ Ya lo tenemos y te avisamos por acá cuando esté listo. ¡Gracias! 🙌`;
         }
       }
       if (respuesta) {
