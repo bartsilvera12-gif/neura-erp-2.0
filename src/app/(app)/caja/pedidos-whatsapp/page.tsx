@@ -9,7 +9,8 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Loader2, MapPin, MessageCircle, Receipt, RotateCw, Send, Store, TriangleAlert, Truck, X } from "lucide-react";
+import { CheckCircle2, ChevronDown, Loader2, MapPin, MessageCircle, Receipt, RotateCw, Send, Store, TriangleAlert, Truck, X } from "lucide-react";
+import { ALTO_MAX_MODAL, CapaModal } from "@/components/CapaModal";
 import { apiFetch } from "@/lib/api/client-fetch";
 import { useFuncion } from "@/lib/sesion/ContextoUsuario";
 import { EncabezadoPagina } from "@/components/EncabezadoPagina";
@@ -177,6 +178,72 @@ function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => vo
 /** "-25.34157943725586,-57.575164794921875" → "-25.34158, -57.57516": la ubicación de WhatsApp no desborda la tarjeta. */
 const coordenadasCortas = (t: string) => t.replace(/(-?\d{1,3}\.\d{5})\d+\s*,\s*(-?\d{1,3}\.\d{5})\d+/g, "$1, $2");
 
+// ── Kanban ───────────────────────────────────────────────────────────────────
+type ColumnaId = "pago" | "revisar" | "preparar" | "caja" | "cobrado";
+const COLUMNAS: { id: ColumnaId; titulo: string; ayuda: string; punto: string }[] = [
+  { id: "pago", titulo: "Esperando pago", ayuda: "Reservados: falta el comprobante. Pasan solos cuando llega.", punto: "bg-amber-400" },
+  { id: "revisar", titulo: "Revisar pago", ayuda: "Llegó el comprobante pero algo no coincide.", punto: "bg-rose-500" },
+  { id: "preparar", titulo: "Por preparar", ayuda: "Pago listo. Preparalo y envialo a caja.", punto: "bg-violet-500" },
+  { id: "caja", titulo: "En caja", ayuda: "Esperando que la caja lo cobre.", punto: "bg-sky-500" },
+  { id: "cobrado", titulo: "Cobrados", ayuda: "Últimos 7 días.", punto: "bg-emerald-500" },
+];
+
+/** En qué columna va un pedido (null = anulado o vencido: van aparte). */
+function columnaDe(p: PedidoMostrador): ColumnaId | null {
+  if (p.estado === "whatsapp") {
+    if (esReservado(p)) return "pago";
+    const ver = p.whatsapp?.comprobante_lectura?.verificacion;
+    return p.whatsapp?.forma_pago === "transferencia" && ver && !ver.ok ? "revisar" : "preparar";
+  }
+  if (p.estado === "en_caja") return "caja";
+  if (p.estado === "cobrado") return "cobrado";
+  return null;
+}
+
+const haceCuanto = (iso: string) => {
+  const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
+  return min < 60 ? `hace ${min} min` : min < 1440 ? `hace ${Math.round(min / 60)} h` : fechaHora(iso);
+};
+
+/** La tarjeta chica del tablero: lo justo para reconocer el pedido; el detalle se abre al tocarla. */
+function TarjetaChica({ p, onAbrir }: { p: PedidoMostrador; onAbrir: () => void }) {
+  const w = p.whatsapp;
+  const primero = p.items[0];
+  const mas = p.items.length - 1;
+  const ver = w?.comprobante_lectura?.verificacion;
+  const pago = w?.forma_pago !== "transferencia"
+    ? { texto: "Paga al recibir", clase: "bg-slate-100 text-slate-700" }
+    : w.pago_estado !== "comprobante"
+      ? { texto: "Sin comprobante", clase: "bg-amber-50 text-amber-800" }
+      : ver?.ok
+        ? { texto: "Pago verificado", clase: "bg-emerald-50 text-emerald-800" }
+        : ver
+          ? { texto: "Revisar pago", clase: "bg-rose-50 text-rose-700" }
+          : { texto: "Comprobante recibido", clase: "bg-slate-100 text-slate-700" };
+  return (
+    <button type="button" onClick={onAbrir}
+      className="w-full min-w-0 space-y-2 rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:border-[var(--brand)] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-sm font-bold text-slate-900">{p.etiqueta}</span>
+        <span className="shrink-0 text-[11px] text-slate-500">{haceCuanto(p.creado_at)}</span>
+      </div>
+      <p className="truncate text-sm font-medium text-slate-800">{p.cliente?.nombre ?? "Sin nombre"}</p>
+      {primero ? (
+        <p className="line-clamp-2 text-xs text-slate-600">
+          {cantTxt(primero.cantidad)} × {primero.nombre}{mas > 0 ? ` y ${mas} más` : ""}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${pago.clase}`}>{pago.texto}</span>
+        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+          {w?.entrega === "envio" ? <><Truck className="h-3 w-3" /> Envío</> : <><Store className="h-3 w-3" /> Retira</>}
+        </span>
+      </div>
+      <p className="text-right text-sm font-bold tabular-nums text-slate-900">{formatGs(p.total)}</p>
+    </button>
+  );
+}
+
 export default function PedidosWhatsappPage() {
   const activa = useFuncion("pedidos");
   const [lista, setLista] = useState<Lista | null>(null);
@@ -196,16 +263,19 @@ export default function PedidosWhatsappPage() {
     return () => clearInterval(id);
   }, [activa, cargar]);
 
-  const esperando = lista?.pedidos.filter((p) => p.estado === "whatsapp" && !esReservado(p)) ?? [];
-  const reservados = lista?.pedidos.filter(esReservado) ?? [];
-  const resto = lista?.pedidos.filter((p) => p.estado !== "whatsapp") ?? [];
+  const [abierto, setAbierto] = useState<string | null>(null);
+  const [verAnulados, setVerAnulados] = useState(false);
+  const pedidos = lista?.pedidos ?? [];
+  const porColumna = (c: ColumnaId) => pedidos.filter((p) => columnaDe(p) === c);
+  const anulados = pedidos.filter((p) => columnaDe(p) === null);
+  const elegido = pedidos.find((p) => p.id === abierto) ?? null;
 
   return (
     <div className="space-y-4 pb-10">
       <EncabezadoPagina
         kicker="Caja"
         titulo="Pedidos de WhatsApp"
-        subtitulo="Los toma el bot vendedor. Preparalos y tocá Enviar a caja: la caja los cobra en Nueva venta como cualquier pedido."
+        subtitulo="Los toma el bot vendedor y avanzan solos de columna. Tocá un pedido para ver el detalle, prepararlo y enviarlo a caja."
         volver={{ href: "/caja/panel", label: "Caja" }}
         acciones={<button type="button" className={`${BOTON} max-sm:w-full`} onClick={() => void cargar()}><RotateCw className="h-4 w-4" /> Actualizar</button>}
       />
@@ -213,26 +283,48 @@ export default function PedidosWhatsappPage() {
       {!lista && !error ? <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" /> : null}
       {lista ? (
         <>
-          <section className="space-y-3">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Por preparar ({esperando.length})</h2>
-            {esperando.length ? (
-              <div className="grid gap-3 lg:grid-cols-2">{esperando.map((p) => <TarjetaPedido key={p.id} p={p} onCambio={() => void cargar()} />)}</div>
-            ) : (
-              <p className="flex items-center gap-2 rounded-2xl border border-dashed border-slate-200 bg-white p-4 text-sm text-slate-500"><CheckCircle2 className="h-4 w-4 text-emerald-600" /> No hay pedidos esperando.</p>
-            )}
-          </section>
-          {reservados.length ? (
-            <section className="space-y-3">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Reservados, esperando el pago ({reservados.length})</h2>
-              <p className="text-xs text-slate-500">Se confirman solos cuando el cliente manda el comprobante: recién ahí pasan a Por preparar.</p>
-              <div className="grid gap-3 lg:grid-cols-2">{reservados.map((p) => <TarjetaPedido key={p.id} p={p} onCambio={() => void cargar()} />)}</div>
+          {/* Tablero: en celular las columnas se deslizan de costado; en pantalla grande entran las cinco. */}
+          <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 xl:mx-0 xl:grid xl:grid-cols-5 xl:overflow-visible xl:px-0">
+            {COLUMNAS.map((c) => {
+              const items = porColumna(c.id);
+              return (
+                <section key={c.id} className="flex w-72 shrink-0 snap-start flex-col rounded-2xl bg-slate-100/80 p-2 xl:w-auto">
+                  <header className="px-1.5 pb-2 pt-1">
+                    <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                      <span className={`h-2.5 w-2.5 rounded-full ${c.punto}`} /> {c.titulo}
+                      <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-600">{items.length}</span>
+                    </h2>
+                    <p className="mt-0.5 text-[11px] leading-snug text-slate-500">{c.ayuda}</p>
+                  </header>
+                  <div className="flex min-h-24 flex-col gap-2">
+                    {items.length ? items.map((p) => <TarjetaChica key={p.id} p={p} onAbrir={() => setAbierto(p.id)} />)
+                      : <p className="rounded-xl border border-dashed border-slate-300 p-3 text-center text-xs text-slate-400">Nada acá</p>}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+          {anulados.length ? (
+            <section className="space-y-2">
+              <button type="button" className="inline-flex items-center gap-1 text-sm font-semibold text-slate-500" onClick={() => setVerAnulados((v) => !v)} aria-expanded={verAnulados}>
+                <ChevronDown className={`h-4 w-4 transition ${verAnulados ? "rotate-180" : ""}`} /> Anulados y vencidos ({anulados.length})
+              </button>
+              {verAnulados ? (
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{anulados.map((p) => <TarjetaChica key={p.id} p={p} onAbrir={() => setAbierto(p.id)} />)}</div>
+              ) : null}
             </section>
           ) : null}
-          {resto.length ? (
-            <section className="space-y-3">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Últimos 7 días</h2>
-              <div className="grid gap-3 lg:grid-cols-2">{resto.map((p) => <TarjetaPedido key={p.id} p={p} onCambio={() => void cargar()} />)}</div>
-            </section>
+          {elegido ? (
+            <CapaModal onClose={() => setAbierto(null)}>
+              <div className={`w-full max-w-xl ${ALTO_MAX_MODAL} space-y-2 overflow-y-auto`} onClick={(e) => e.stopPropagation()}>
+                <div className="flex justify-end">
+                  <button type="button" onClick={() => setAbierto(null)} className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 shadow ring-1 ring-slate-200 hover:text-slate-900">
+                    <X className="h-4 w-4" /> Cerrar
+                  </button>
+                </div>
+                <TarjetaPedido p={elegido} onCambio={() => { setAbierto(null); void cargar(); }} />
+              </div>
+            </CapaModal>
           ) : null}
         </>
       ) : null}
