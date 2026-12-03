@@ -59,7 +59,8 @@ export function textoLugar(l: LugarUbicacion): string {
 // ("maps.app.goo.gl/…"). Se sigue el link hasta la URL larga y de ahí salen las coordenadas
 // (@lat,lng · q=lat,lng · !3dlat!4dlng). Si solo trae una dirección (Google la arma con un Plus
 // Code y la calle), se busca esa dirección en OpenStreetMap.
-const LINK_MAPS = /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)\S*/i;
+// Google Maps, Apple Maps (maps.apple.com / maps.apple/p/…) y Waze: todos terminan en una URL con lat,lng.
+const LINK_MAPS = /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|(?:beta\.)?maps\.apple\.com|maps\.apple\/|(?:www\.)?waze\.com\/(?:[a-z-]+\/)?(?:ul|live-map))\S*/i;
 
 export const linkDeMaps = (texto: string | null | undefined): string | null => texto?.match(LINK_MAPS)?.[0] ?? null;
 
