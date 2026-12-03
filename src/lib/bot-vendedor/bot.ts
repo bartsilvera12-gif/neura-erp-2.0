@@ -804,6 +804,51 @@ async function conversar(ctx: Ctx, mensajes: Anthropic.Beta.BetaMessageParam[]):
 }
 
 // ── Comprobante de transferencia ─────────────────────────────────────────────
+type Verificacion = {
+  ok: boolean; legible: boolean; monto: boolean; fecha: boolean; destino: boolean; referencia: boolean; repetida: boolean;
+  monto_leido: number | null; monto_esperado?: number | null; sena_pct?: number | null; motivos: string[];
+};
+
+const fechaCorta = (f: string | null | undefined) => {
+  const m = (f ?? "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : null;
+};
+
+/**
+ * Lo que el bot le contesta al cliente sobre su comprobante, siempre con el mismo formato:
+ * confirmado, ilegible, o "no lo pudimos confirmar" con un punto por cada cosa que no coincide.
+ */
+function mensajeComprobante(etiqueta: string, v: Verificacion | null, l: { es_comprobante?: boolean; fecha?: string | null } | null, cuentas: Cuenta[]): string {
+  if (v?.ok) {
+    return `✅ ¡Pedido *${etiqueta}* confirmado! Verificamos tu transferencia de *${gs(Number(v.monto_leido))}*. Ya lo estamos preparando y te avisamos por acá cuando sale. 🎉`;
+  }
+  if (!v || !v.legible || l?.es_comprobante === false) {
+    return [
+      `Recibimos la imagen para el pedido *${etiqueta}*, pero no pudimos leer el comprobante. 🙏`,
+      "",
+      "¿Nos mandás una captura más clara, donde se vean el *monto*, la *fecha*, la *cuenta de destino* y el *número de operación*?",
+    ].join("\n");
+  }
+  const cuenta = cuentas[0];
+  const nuestra = cuenta ? [cuenta.banco, cuenta.titular].filter(Boolean).join(" · ") : "";
+  const puntos: string[] = [];
+  if (!v.monto) {
+    const que = v.sena_pct && v.sena_pct < 100 ? `la seña es ${gs(Number(v.monto_esperado))}` : `el total es ${gs(Number(v.monto_esperado))}`;
+    puntos.push(v.monto_leido != null ? `• *Monto:* el comprobante dice ${gs(Number(v.monto_leido))} y ${que}.` : `• *Monto:* no se lee el monto; ${que}.`);
+  }
+  if (!v.fecha) puntos.push(fechaCorta(l?.fecha) ? `• *Fecha:* el comprobante es del ${fechaCorta(l?.fecha)}.` : "• *Fecha:* no se lee la fecha de la transferencia.");
+  if (!v.destino) puntos.push(`• *Cuenta:* la transferencia no figura a nuestra cuenta${nuestra ? ` (${nuestra})` : ""}.`);
+  if (v.repetida) puntos.push("• *Número de operación:* ese comprobante ya se usó en otro pedido.");
+  else if (!v.referencia) puntos.push("• *Número de operación:* no se lee en la imagen.");
+  return [
+    `Recibimos tu comprobante para el pedido *${etiqueta}* 🙏 pero todavía no lo pudimos confirmar:`,
+    "",
+    ...puntos,
+    "",
+    "Si te equivocaste de comprobante, mandanos el correcto por acá. Si está todo bien, quedate tranquilo/a: alguien del equipo lo revisa y te escribe.",
+  ].join("\n");
+}
+
 async function tomarComprobante(conv: Conv, s: Sesion, e: EntranteVendedor): Promise<void> {
   const mime = (e.media_mime ?? "").split(";")[0].trim().toLowerCase();
   let lectura: unknown = null;
@@ -817,18 +862,14 @@ async function tomarComprobante(conv: Conv, s: Sesion, e: EntranteVendedor): Pro
     return;
   }
   const ped = data as Pedido;
-  s.paso = "charla";
-  await guardarSesion(s);
-  const l = lectura as { es_comprobante?: boolean; monto?: number | null } | null;
+  const l = lectura as { es_comprobante?: boolean; fecha?: string | null } | null;
   // Receta 181: la base compara monto, fecha, cuenta de destino y número de operación.
-  const v = (data as { verificacion?: { ok: boolean; legible: boolean; motivos: string[]; monto_leido: number | null; monto_esperado?: number } }).verificacion;
-  const aviso = l && l.es_comprobante === false
-    ? `Recibí la imagen, pero no parece un comprobante de transferencia. Si ya transferiste, mandame la captura del comprobante del pedido *${ped.etiqueta}*. 🙏`
-    : v?.ok
-      ? `✅ ¡Pedido *${ped.etiqueta}* confirmado! Verificamos tu transferencia de *${gs(Number(v.monto_leido))}*. Ya lo estamos preparando y te avisamos por acá cuando sale. 🎉`
-      : v?.legible && v.motivos?.length
-        ? `Recibimos el comprobante del pedido *${ped.etiqueta}*, pero antes de confirmarlo hay algo que revisar: ${v.motivos.map((m) => m.charAt(0).toLowerCase() + m.slice(1)).join("; ")}. Una persona del equipo lo revisa y te escribe por acá. 🙏`
-        : `¡Gracias! Recibimos el comprobante del pedido *${ped.etiqueta}*. Lo verificamos y te confirmamos el pedido por acá. 🙌`;
+  const v = (data as { verificacion?: Verificacion }).verificacion ?? null;
+  // Si no se pudo confirmar, sigue esperando el comprobante: el próximo que mande se vuelve a verificar.
+  s.paso = v && !v.ok ? "pago" : "charla";
+  await guardarSesion(s);
+  const { data: cfgCuentas } = await db().from("bot_vendedor_config").select("cuentas").eq("empresa_id", conv.empresa_id).maybeSingle();
+  const aviso = mensajeComprobante(ped.etiqueta, v, l, ((cfgCuentas as { cuentas?: Cuenta[] } | null)?.cuentas ?? []) as Cuenta[]);
   await enviar(conv, aviso);
 }
 
