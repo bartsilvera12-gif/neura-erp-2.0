@@ -53,3 +53,52 @@ export async function lugarDeUbicacion(ubicacion: string): Promise<LugarUbicacio
 export function textoLugar(l: LugarUbicacion): string {
   return [l.barrio, l.ciudad].filter(Boolean).join(", ") + (l.departamento ? ` (${l.departamento})` : "");
 }
+
+// ── Links de Google Maps ────────────────────────────────────────────────────
+// Muchos clientes no mandan la ubicación de WhatsApp sino un link de Google Maps
+// ("maps.app.goo.gl/…"). Se sigue el link hasta la URL larga y de ahí salen las coordenadas
+// (@lat,lng · q=lat,lng · !3dlat!4dlng). Si solo trae una dirección (Google la arma con un Plus
+// Code y la calle), se busca esa dirección en OpenStreetMap.
+const LINK_MAPS = /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)\S*/i;
+
+export const linkDeMaps = (texto: string | null | undefined): string | null => texto?.match(LINK_MAPS)?.[0] ?? null;
+
+function coordenadasDeUrl(u: string): string | null {
+  const d = decodeURIComponent(u);
+  const m = d.match(/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/) ?? d.match(/[?&](?:q|query|ll|destination)=(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/) ?? d.match(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/);
+  return m ? `${m[1]},${m[2]}` : null;
+}
+
+/** El link de Maps → { ubicacion: "lat,lng", lugar } (null si no se pudo). Nunca tira. */
+export async function ubicacionDeLinkMaps(link: string): Promise<{ ubicacion: string; lugar: LugarUbicacion | null } | null> {
+  try {
+    let url = link;
+    for (let i = 0; i < 4; i++) {
+      const directas = coordenadasDeUrl(url);
+      if (directas) return { ubicacion: directas, lugar: await lugarDeUbicacion(directas) };
+      if (new URL(url).searchParams.get("q")) break; // ya trae la dirección: no hace falta seguir
+      const r = await fetch(url, { redirect: "manual", headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(6000) });
+      const sig = r.headers.get("location");
+      if (!sig) break;
+      url = new URL(sig, url).toString();
+    }
+    const directas = coordenadasDeUrl(url);
+    if (directas) return { ubicacion: directas, lugar: await lugarDeUbicacion(directas) };
+    // Solo dirección: "MC5F+9W7, Soldado Ovelar, Fernando de la Mora 110328".
+    const q = new URL(url).searchParams.get("q");
+    // El "+" del Plus Code llega como espacio al leer el parámetro ("MC5F 9W7, …").
+    const direccion = q?.replace(/^[23456789CFGHJMPQRVWX]{2,8}[+ ][23456789CFGHJMPQRVWX]{2,3}\s*,?\s*/i, "").trim();
+    if (!direccion) return null;
+    const r = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&countrycodes=py&accept-language=es&q=${encodeURIComponent(direccion)}`,
+      { headers: { "User-Agent": "NeuraERP-bot-vendedor/1.0" }, signal: AbortSignal.timeout(6000) },
+    );
+    const [x] = (await r.json()) as { lat: string; lon: string; address?: Record<string, string> }[];
+    if (!x) return null;
+    const ubicacion = `${Number(x.lat).toFixed(6)},${Number(x.lon).toFixed(6)}`;
+    return { ubicacion, lugar: await lugarDeUbicacion(ubicacion) };
+  } catch (e) {
+    console.error("[bot-vendedor] link de Maps", (e as Error).message);
+    return null;
+  }
+}

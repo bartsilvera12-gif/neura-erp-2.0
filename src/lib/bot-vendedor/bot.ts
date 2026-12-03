@@ -14,7 +14,7 @@
  * después finalizó el chat: Finalizar le devuelve el chat al bot). "Asesor" o el pedido explícito
  * del cliente lo pasan a una persona.
  */
-import { lugarDeUbicacion, textoLugar } from "@/lib/bot-vendedor/geo";
+import { linkDeMaps, lugarDeUbicacion, textoLugar, ubicacionDeLinkMaps } from "@/lib/bot-vendedor/geo";
 import Anthropic from "@anthropic-ai/sdk";
 import { systemClient } from "@/lib/supabase/clients";
 import { conectorPara, type DestinoChat } from "@/modules/conversaciones/conectores";
@@ -951,6 +951,13 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
       // La ciudad real del punto (la tarifa de envío va por ciudad): null si el mapa no responde.
       const lugar = await lugarDeUbicacion(s.datos.ubicacion);
       s.datos.ubicacion_lugar = lugar ? textoLugar(lugar) : null;
+    } else if (linkDeMaps(contenido)) {
+      // Un link de Google Maps en vez de la ubicación de WhatsApp: se saca de ahí el punto y su ciudad.
+      const r = await ubicacionDeLinkMaps(linkDeMaps(contenido)!);
+      if (r) {
+        s.datos.ubicacion = r.ubicacion;
+        s.datos.ubicacion_lugar = r.lugar ? textoLugar(r.lugar) : null;
+      }
     }
 
     // Esperando el comprobante y llegó una foto o un PDF: se toma como comprobante, sin pasar por Claude.
