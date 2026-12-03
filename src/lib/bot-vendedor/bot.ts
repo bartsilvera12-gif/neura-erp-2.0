@@ -26,7 +26,6 @@ import { FLUJO_ORIGINAL, guionDelFlujo, type Flujo } from "@/lib/bot-vendedor/fl
 const MODELO = process.env.BOT_VENDEDOR_MODELO?.trim() || "claude-sonnet-5-5";
 const HUMANO_MS = 12 * 60 * 60 * 1000;
 /** Tope de respuestas del bot por chat y por día (cuida el saldo de la API). */
-const TURNOS_DIA = 60;
 const HISTORIA = 30;
 const VUELTAS_HERRAMIENTAS = 8;
 
@@ -986,10 +985,7 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
       s.turnos_fecha = hoy;
       s.turnos_dia = 0;
     }
-    if (s.turnos_dia >= TURNOS_DIA) {
-      await pasarAHumano(conv, s, "Para seguir con tu consulta te paso con una persona del equipo. En breve te responden por acá. 🙌");
-      return { respondio: true };
-    }
+    // Sin tope de respuestas por día (pedido de Ivan, 03/12/2026): turnos_dia queda solo como dato.
 
     const categorias = await categoriasVisibles(conv.empresa_id);
     // Mensajes que llegan mientras el bot piensa: se contestan en la vuelta siguiente (hasta 3).
