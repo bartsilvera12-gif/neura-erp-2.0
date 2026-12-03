@@ -65,7 +65,11 @@ export const linkDeMaps = (texto: string | null | undefined): string | null => t
 
 function coordenadasDeUrl(u: string): string | null {
   const d = decodeURIComponent(u);
-  const m = d.match(/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/) ?? d.match(/[?&](?:q|query|ll|destination)=(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/) ?? d.match(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/);
+  const m =
+    d.match(/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/) ??
+    d.match(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/) ??
+    // q=, /search/, /place/, /dir/…: "-25.341909,+-57.575278" (el "+" es un espacio codificado).
+    d.match(/(-?\d{1,2}\.\d{3,})\s*,[\s+]*(-?\d{1,3}\.\d{3,})/);
   return m ? `${m[1]},${m[2]}` : null;
 }
 
@@ -81,6 +85,9 @@ export async function ubicacionDeLinkMaps(link: string): Promise<{ ubicacion: st
       const sig = r.headers.get("location");
       if (!sig) break;
       url = new URL(sig, url).toString();
+      // Desde servidores de afuera Google a veces manda a la página de consentimiento: el destino va en "continue".
+      const cont = new URL(url).hostname.startsWith("consent.") ? new URL(url).searchParams.get("continue") : null;
+      if (cont) url = cont;
     }
     const directas = coordenadasDeUrl(url);
     if (directas) return { ubicacion: directas, lugar: await lugarDeUbicacion(directas) };
