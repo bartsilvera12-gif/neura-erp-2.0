@@ -460,7 +460,7 @@ async function sistemaEstado(s: Sesion, categorias: Categoria[]): Promise<string
     partes.push(
       s.datos.ubicacion_lugar
         ? `Ubicación que compartió el cliente: ${s.datos.ubicacion}. Según el mapa, ese punto cae en: ${s.datos.ubicacion_lugar}. ` +
-            "Esa es la ciudad que vale para el envío. Si el cliente te dijo otra ciudad, avisale con amabilidad que su ubicación cae en la ciudad del mapa y cobrá la tarifa de esa ciudad (si no figura en la tabla de envíos, pasá la charla a una persona). Anotá en la nota del pedido la ciudad del mapa."
+            "Esa es la ciudad que vale para el envío. Si el cliente te dijo otra ciudad, avisale con amabilidad que su ubicación cae en la ciudad del mapa y cobrá la tarifa de esa ciudad (si no figura en la tabla de envíos, hacé lo que digan las instrucciones de envío para otras ciudades; si no dicen nada, pasá la charla a una persona). Anotá en la nota del pedido la ciudad del mapa."
         : `Ubicación que compartió el cliente: ${s.datos.ubicacion} (no se pudo saber en qué ciudad cae: seguí con la ciudad que te dijo el cliente).`,
     );
   }
