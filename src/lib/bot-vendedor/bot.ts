@@ -948,7 +948,8 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
     // Finalizado desde la bandeja después de la última vuelta del bot: carrito, datos y pedido en curso se olvidan.
     const fin = await ultimaFinalizada(conv.id);
     if (fin && Date.parse(s.updated_at) < Date.parse(fin)) {
-      s = { ...s, categoria_id: null, carrito: [], datos: {}, paso: "charla", pedido_id: null };
+      // El tope diario de respuestas también vuelve a cero: finalizar es una decisión de una persona.
+      s = { ...s, categoria_id: null, carrito: [], datos: {}, paso: "charla", pedido_id: null, turnos_dia: 0 };
     }
     if (e.tipo === "ubicacion" && contenido) {
       s.datos.ubicacion = contenido.slice(0, 200);
