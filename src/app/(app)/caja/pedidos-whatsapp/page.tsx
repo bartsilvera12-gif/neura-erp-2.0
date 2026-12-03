@@ -35,6 +35,10 @@ function Control({ ok, texto }: { ok: boolean; texto: string }) {
   );
 }
 
+/** Por transferencia y sin comprobante: el pedido está reservado, todavía no confirmado (se confirma al pagar). */
+const esReservado = (p: PedidoMostrador) =>
+  p.estado === "whatsapp" && p.whatsapp?.forma_pago === "transferencia" && p.whatsapp?.pago_estado !== "comprobante";
+
 function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => void }) {
   const w = p.whatsapp;
   const [busy, setBusy] = useState<string | null>(null);
@@ -43,8 +47,16 @@ function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => vo
   const [motivo, setMotivo] = useState("");
   const est = ESTADOS_PEDIDO_MOSTRADOR[p.estado] ?? ESTADOS_PEDIDO_MOSTRADOR.whatsapp;
   const esperando = p.estado === "whatsapp";
+  const reservado = esReservado(p);
   const lect = w?.comprobante_lectura ?? null;
   const ver = lect?.verificacion ?? null;
+  const etiqueta = reservado
+    ? { texto: "Reservado · esperando el pago", clase: "bg-amber-50 text-amber-800 ring-amber-200" }
+    : esperando && ver && !ver.ok
+      ? { texto: "Revisar el pago", clase: "bg-rose-50 text-rose-700 ring-rose-200" }
+      : esperando && ver?.ok
+        ? { texto: "Pago verificado · por preparar", clase: "bg-emerald-50 text-emerald-800 ring-emerald-200" }
+        : est;
   const montoOk = ver ? ver.monto : lect?.monto != null && Number(lect.monto) >= Number(p.total);
 
   async function accion(a: "a_caja" | "anular") {
@@ -69,7 +81,7 @@ function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => vo
           <p className="text-lg font-bold text-slate-900">{p.etiqueta}<span className="ml-2 text-sm font-semibold text-slate-700">{p.cliente?.nombre ?? "Sin nombre"}</span></p>
           <p className="text-xs text-slate-500">{fechaHora(p.creado_at)}{w?.telefono ? ` · +${w.telefono}` : ""}</p>
         </div>
-        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${est.clase}`}>{est.texto}</span>
+        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${etiqueta.clase}`}>{etiqueta.texto}</span>
       </div>
 
       <ul className="space-y-1 text-sm text-slate-700">
@@ -150,8 +162,9 @@ function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => vo
           {esperando ? (
             <>
               <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => setAnulando(true)} disabled={!!busy}><X className="h-4 w-4" /> Anular</button>
-              <button type="button" className={`${BOTON_PRIMARIO} max-sm:w-full`} onClick={() => void accion("a_caja")} disabled={!!busy}>
-                {busy === "a_caja" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Enviar a caja
+              <button type="button" className={`${reservado ? BOTON : BOTON_PRIMARIO} max-sm:w-full`} onClick={() => void accion("a_caja")} disabled={!!busy}
+                title={reservado ? "Todavía no mandó el comprobante: enviarlo solo si ya cobraste por otro lado" : undefined}>
+                {busy === "a_caja" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} {reservado ? "Enviar a caja igual" : "Enviar a caja"}
               </button>
             </>
           ) : null}
@@ -183,7 +196,8 @@ export default function PedidosWhatsappPage() {
     return () => clearInterval(id);
   }, [activa, cargar]);
 
-  const esperando = lista?.pedidos.filter((p) => p.estado === "whatsapp") ?? [];
+  const esperando = lista?.pedidos.filter((p) => p.estado === "whatsapp" && !esReservado(p)) ?? [];
+  const reservados = lista?.pedidos.filter(esReservado) ?? [];
   const resto = lista?.pedidos.filter((p) => p.estado !== "whatsapp") ?? [];
 
   return (
@@ -207,6 +221,13 @@ export default function PedidosWhatsappPage() {
               <p className="flex items-center gap-2 rounded-2xl border border-dashed border-slate-200 bg-white p-4 text-sm text-slate-500"><CheckCircle2 className="h-4 w-4 text-emerald-600" /> No hay pedidos esperando.</p>
             )}
           </section>
+          {reservados.length ? (
+            <section className="space-y-3">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Reservados, esperando el pago ({reservados.length})</h2>
+              <p className="text-xs text-slate-500">Se confirman solos cuando el cliente manda el comprobante: recién ahí pasan a Por preparar.</p>
+              <div className="grid gap-3 lg:grid-cols-2">{reservados.map((p) => <TarjetaPedido key={p.id} p={p} onCambio={() => void cargar()} />)}</div>
+            </section>
+          ) : null}
           {resto.length ? (
             <section className="space-y-3">
               <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Últimos 7 días</h2>
