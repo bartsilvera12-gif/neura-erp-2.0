@@ -340,6 +340,13 @@ function sistemaFijo(cfg: ConfigBot, categorias: Categoria[]): string {
     `Categorías de la tienda: ${categorias.length ? categorias.map((c) => c.nombre).join(" · ") : "(todavía no hay categorías cargadas)"}`,
     "",
     `Entrega:\n${entrega || "- A coordinar con la tienda"}`,
+    // El guion del flujo pregunta "envío o retiro" y "forma de pago": si hay una sola opción, no se pregunta.
+    ...[
+    cfg.envio_activo && !cfg.retiro_activo ? "La tienda NO tiene retiro en el local: no lo ofrezcas ni preguntes envío o retiro; es siempre envío (pedí la ciudad y la dirección)." : null,
+    !cfg.envio_activo && cfg.retiro_activo ? "La tienda NO hace envíos: no los ofrezcas ni preguntes envío o retiro; es siempre retiro en el local." : null,
+    cfg.pago_al_recibir && !cfg.pago_transferencia ? "La única forma de pago es al recibir: no preguntes cómo quiere pagar ni ofrezcas transferencia; avisale que paga al recibir." : null,
+    !cfg.pago_al_recibir && cfg.pago_transferencia ? "La única forma de pago es transferencia: no preguntes cómo quiere pagar; avisale que es por transferencia." : null,
+    ].filter((x): x is string => !!x),
     "",
     `Formas de pago (valor para confirmar_pedido):\n${pago || "- al_recibir"}`,
     "",
