@@ -22,6 +22,8 @@ set local search_path to :"schema", public;
 -- Qué porcentaje del total se transfiere al hacer el pedido (100 = todo; 50 = seña de la mitad y el
 -- resto al entregar). Lo usan el bot (qué monto pedir) y la verificación del comprobante.
 alter table :"schema".bot_vendedor_config add column if not exists sena_pct integer not null default 100;
+-- Por pedido (null = el de la tienda): uno que se paga completo aunque la tienda cobre seña (ej. encomienda al interior).
+alter table :"schema".pedidos_mostrador add column if not exists sena_pct integer;
 do $do$
 begin
   if not exists (select 1 from pg_constraint c join pg_class t on t.oid = c.conrelid
@@ -75,7 +77,8 @@ begin
    where id = p_id and empresa_id = p_empresa and origen = 'whatsapp' and estado <> 'anulado' for update;
   if not found then raise exception 'Pedido no encontrado'; end if;
   select coalesce(cuentas, '[]'::jsonb), coalesce(sena_pct, 100) into v_cuentas, v_pct from bot_vendedor_config where empresa_id = p_empresa;
-  v_esperado := ceil(p.total * coalesce(v_pct, 100) / 100.0);
+  v_pct := coalesce(p.sena_pct, v_pct, 100);
+  v_esperado := ceil(p.total * v_pct / 100.0);
 
   if p_lectura is null then
     v_motivos := array['No se pudo leer el comprobante'];

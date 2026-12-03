@@ -444,6 +444,9 @@ async function sistemaEstado(s: Sesion, categorias: Categoria[]): Promise<string
   } else {
     partes.push("El cliente todavía no eligió una categoría.");
   }
+  // Para los horarios de corte de las entregas ("pedidos hasta las 13 h se entregan hoy").
+  const ahora = new Date().toLocaleString("es-PY", { timeZone: "America/Asuncion", weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+  partes.push(`Ahora en Paraguay: ${ahora} h.`);
   partes.push(`Carrito: ${s.carrito.length ? (await resumenCarrito(s)).texto : "vacío"}`);
   const pedidos = await pedidosDelChat(s.conversacion_id);
   if (pedidos.length) {
@@ -520,8 +523,12 @@ export const HERRAMIENTAS: Anthropic.Beta.BetaToolUnion[] = [
         direccion: { type: "string", description: "Dirección y referencias para el envío. Vacío si retira." },
         forma_pago: { type: "string", enum: ["al_recibir", "transferencia"] },
         nota: { type: "string", description: "Aclaraciones del cliente (horario, talle, color). Vacío si no hay." },
+        pago_total: {
+          type: "boolean",
+          description: "true si este pedido se paga COMPLETO por transferencia aunque la tienda cobre seña (por ejemplo, envío al interior por encomienda, si las instrucciones de la tienda lo dicen). false en los demás casos.",
+        },
       },
-      ["nombre", "entrega", "direccion", "forma_pago", "nota"],
+      ["nombre", "entrega", "direccion", "forma_pago", "nota", "pago_total"],
     ),
     strict: true,
   },
@@ -657,11 +664,18 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
       s.pedido_id = ped.id;
       s.carrito = [];
       s.paso = pago === "transferencia" ? "pago" : "charla";
+      // Pedido que se paga completo (ej. encomienda al interior): la verificación del comprobante (181)
+      // espera el total, no la seña.
+      const total = input.pago_total === true && pago === "transferencia";
+      if (total && senaPct(cfg) < 100) {
+        const { error: e } = await db().from("pedidos_mostrador").update({ sena_pct: 100 }).eq("id", ped.id);
+        if (e) console.error("[bot-vendedor] sena_pct", e.message);
+      }
       return {
         pedido: ped.etiqueta,
         total: gs(Number(ped.total)),
         siguiente: pago === "transferencia"
-          ? senaPct(cfg) < 100
+          ? senaPct(cfg) < 100 && !total
             ? `Pedile que transfiera la seña de ${gs(montoSena(cfg, Number(ped.total)))} (${senaPct(cfg)}% del total) y que mande la foto del comprobante por este chat. El saldo, ${gs(Number(ped.total) - montoSena(cfg, Number(ped.total)))}, lo paga al recibir. Datos para transferir:\n${textoCuentas(cfg.cuentas)}`
             : `Pasale los datos para transferir y pedile la foto del comprobante por este chat:\n${textoCuentas(cfg.cuentas)}`
           : "Confirmale el pedido con su número y contale que lo preparamos y le avisamos por acá.",
