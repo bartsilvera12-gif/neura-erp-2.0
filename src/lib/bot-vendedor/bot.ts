@@ -187,7 +187,7 @@ async function contarPorCategoria(empresaId: string, categoriaIds: string[]): Pr
 
 async function productosVendibles(
   empresaId: string,
-  filtro: { categorias?: string[]; texto?: string; ids?: string[]; precioMax?: number },
+  filtro: { categorias?: string[]; texto?: string; ids?: string[]; precioMax?: number; orden?: "precio_asc" | "precio_desc" },
   limite = MAX_POR_CATEGORIA,
 ): Promise<Producto[]> {
   let q = db()
@@ -205,6 +205,7 @@ async function productosVendibles(
     for (const w of palabras) q = q.or(`nombre.ilike.%${w}%,descripcion.ilike.%${w}%`);
   }
   if (filtro.precioMax && filtro.precioMax > 0) q = q.lte("precio_venta", filtro.precioMax);
+  if (filtro.orden) q = q.order("precio_venta", { ascending: filtro.orden === "precio_asc" });
   const { data, error } = await q.order("destacado", { ascending: false }).order("nombre").limit(limite);
   if (error) console.error("[bot-vendedor] productos", error.message);
   return (data ?? []) as Producto[];
@@ -455,8 +456,9 @@ export const HERRAMIENTAS: Anthropic.Beta.BetaToolUnion[] = [
       {
         texto: { type: "string", description: "Palabras a buscar, por ejemplo \"lattafa khamrah\" o \"tester dior\". Vacío para buscar solo por precio." },
         precio_max: { type: "integer", description: "Precio máximo en guaraníes si el cliente dio un presupuesto; 0 si no." },
+        orden: { type: "string", enum: ["relevancia", "mas_barato", "mas_caro"], description: "mas_barato / mas_caro ordena por precio en TODO el catálogo (para \"el más barato\", \"el más caro\", \"algo económico\"). Con texto vacío busca en todos los productos." },
       },
-      ["texto", "precio_max"],
+      ["texto", "precio_max", "orden"],
     ),
     strict: true,
   },
@@ -556,9 +558,14 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
     }
     case "buscar_productos": {
       const precioMax = Math.max(0, Math.floor(Number(input.precio_max) || 0));
-      if (!str("texto") && !precioMax) return { error: "Decime qué buscar (palabras o un precio máximo)." };
-      const prods = await productosVendibles(s.empresa_id, { categorias: categorias.map((c) => c.id), texto: str("texto"), precioMax }, 15);
-      return prods.length ? prods.map((p) => ({ ...vistaProducto(p), categoria: categorias.find((c) => c.id === p.categoria_principal_id)?.nombre ?? null })) : { resultado: "No hay productos con ese nombre." };
+      const orden = str("orden") === "mas_barato" ? "precio_asc" : str("orden") === "mas_caro" ? "precio_desc" : undefined;
+      if (!str("texto") && !precioMax && !orden) return { error: "Decime qué buscar (palabras, un precio máximo o un orden por precio)." };
+      const prods = await productosVendibles(s.empresa_id, { categorias: categorias.map((c) => c.id), texto: str("texto"), precioMax, orden }, orden ? 8 : 15);
+      const lista = prods.map((p) => ({ ...vistaProducto(p), categoria: categorias.find((c) => c.id === p.categoria_principal_id)?.nombre ?? null }));
+      if (!lista.length) return { resultado: "No hay productos con ese nombre." };
+      return orden
+        ? { productos: lista, nota: `Ordenados por precio (${orden === "precio_asc" ? "de menor a mayor" : "de mayor a menor"}) sobre todo lo que coincide en el catálogo: el primero es seguro el ${orden === "precio_asc" ? "más barato" : "más caro"}. Decilo con seguridad, sin aclarar que podría haber otro.` }
+        : lista;
     }
     case "enviar_foto": {
       const [p] = await productosVendibles(s.empresa_id, { ids: [str("producto_id")] }, 1);
