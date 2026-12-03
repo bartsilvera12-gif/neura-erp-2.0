@@ -426,11 +426,15 @@ async function pedidosDelChat(convId: string): Promise<PedidoChat[]> {
     const hace = min < 60 ? `hace ${min} min` : min < 1440 ? `hace ${Math.round(min / 60)} h` : `hace ${Math.round(min / 1440)} días`;
     const etiqueta = `P-${String(p.numero).padStart(4, "0")}`;
     const items = (p.items ?? []).map((x) => `${Number(x.cantidad)} × ${x.producto_nombre}`).join(", ");
-    const pago = p.forma_pago === "transferencia" ? (p.pago_estado === "comprobante" ? "transferencia, comprobante recibido" : "transferencia, falta el comprobante") : "paga al recibir o retirar";
+    const pago = p.forma_pago === "transferencia"
+      ? p.pago_estado === "comprobante"
+        ? "transferencia, comprobante recibido (pedido confirmado)"
+        : "transferencia, falta el comprobante: está RESERVADO, todavía NO confirmado"
+      : "paga al recibir o retirar";
     return {
       etiqueta,
       estado: p.estado,
-      texto: `- *${etiqueta}* (creado ${hace}${i === 0 ? "; es el último pedido que confirmaste en esta charla" : ""}): ${items}. Total ${gs(Number(p.total))}. ${p.entrega === "envio" ? "Envío" : "Retiro"}, ${pago}. Estado: ${ESTADO_PEDIDO[p.estado] ?? p.estado}.`,
+      texto: `- *${etiqueta}* (creado ${hace}${i === 0 ? "; es el último pedido que registraste en esta charla" : ""}): ${items}. Total ${gs(Number(p.total))}. ${p.entrega === "envio" ? "Envío" : "Retiro"}, ${pago}. Estado: ${ESTADO_PEDIDO[p.estado] ?? p.estado}.`,
     };
   });
 }
@@ -452,7 +456,7 @@ async function sistemaEstado(s: Sesion, categorias: Categoria[]): Promise<string
   if (pedidos.length) {
     partes.push(
       `Pedidos de este cliente REGISTRADOS en el sistema (son reales y correctos):\n${pedidos.map((p) => p.texto).join("\n")}\n` +
-        "Todo pedido que confirmaste en esta charla está en esta lista, con el mismo número. El carrito queda vacío cuando un pedido se confirma: es lo normal, no significa que algo falló. " +
+        "Todo pedido que registraste en esta charla está en esta lista, con el mismo número. El carrito queda vacío cuando un pedido se confirma: es lo normal, no significa que algo falló. " +
         "Nunca digas que un pedido no quedó confirmado o registrado, ni ofrezcas armarlo de nuevo. Si el cliente agradece o se despide, despedite. Si pregunta por un pedido, contale su estado.",
     );
   }
@@ -515,7 +519,7 @@ export const HERRAMIENTAS: Anthropic.Beta.BetaToolUnion[] = [
   { name: "ver_carrito", description: "Muestra el carrito con el total.", input_schema: obj({}, []), strict: true },
   {
     name: "confirmar_pedido",
-    description: "Crea el pedido con el carrito. Solo después de mostrar el resumen y que el cliente diga que confirma.",
+    description: "Registra el pedido con el carrito. Solo después de mostrar el resumen y que el cliente diga que sí. Si se paga por transferencia, el pedido queda RESERVADO y recién se confirma cuando llega y se verifica el comprobante.",
     input_schema: obj(
       {
         nombre: { type: "string", description: "Nombre de quien recibe o retira" },
@@ -675,9 +679,10 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
         pedido: ped.etiqueta,
         total: gs(Number(ped.total)),
         siguiente: pago === "transferencia"
-          ? senaPct(cfg) < 100 && !total
+          ? (senaPct(cfg) < 100 && !total
             ? `Pedile que transfiera la seña de ${gs(montoSena(cfg, Number(ped.total)))} (${senaPct(cfg)}% del total) y que mande la foto del comprobante por este chat. El saldo, ${gs(Number(ped.total) - montoSena(cfg, Number(ped.total)))}, lo paga al recibir. Datos para transferir:\n${textoCuentas(cfg.cuentas)}`
-            : `Pasale los datos para transferir y pedile la foto del comprobante por este chat:\n${textoCuentas(cfg.cuentas)}`
+            : `Pasale los datos para transferir el total y pedile la foto del comprobante por este chat:\n${textoCuentas(cfg.cuentas)}`) +
+            `\nIMPORTANTE: el pedido ${ped.etiqueta} todavía NO está confirmado. Decile que quedó RESERVADO con ese número y que se confirma apenas nos llegue el comprobante. No digas "pedido confirmado" ni uses 🎉 todavía. El plazo de entrega se cuenta desde que paga.`
           : "Confirmale el pedido con su número y contale que lo preparamos y le avisamos por acá.",
       };
     }
@@ -713,6 +718,8 @@ async function pedidoIgualReciente(convId: string, carrito: Linea[]): Promise<{ 
 /** ¿La respuesta dice que un pedido no se registró o que hay que armarlo de nuevo? */
 function desdiceUnPedido(t: string): boolean {
   const x = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[*_]/g, "");
+  // "Quedó reservado, todavía no está confirmado hasta que llegue la seña" es lo correcto, no desdecirse.
+  if (/reservad/.test(x)) return false;
   return /no (quedo|fue|se|esta) (confirmad|registrad|guardad|creado)|no se registro|no quedo (confirmad|registrad)|corregir un error|armar(lo|la)? de nuevo|armalo de nuevo/.test(x);
 }
 
@@ -816,10 +823,10 @@ async function tomarComprobante(conv: Conv, s: Sesion, e: EntranteVendedor): Pro
   const aviso = l && l.es_comprobante === false
     ? `Recibí la imagen, pero no parece un comprobante de transferencia. Si ya transferiste, mandame la captura del comprobante del pedido *${ped.etiqueta}*. 🙏`
     : v?.ok
-      ? `✅ ¡Listo! Verificamos tu transferencia de *${gs(Number(v.monto_leido))}* para el pedido *${ped.etiqueta}*. Lo preparamos y te avisamos por acá el día de entrega. 🙌`
+      ? `✅ ¡Pedido *${ped.etiqueta}* confirmado! Verificamos tu transferencia de *${gs(Number(v.monto_leido))}*. Ya lo estamos preparando y te avisamos por acá cuando sale. 🎉`
       : v?.legible && v.motivos?.length
-        ? `Recibimos el comprobante del pedido *${ped.etiqueta}*, pero hay algo que revisar: ${v.motivos.map((m) => m.charAt(0).toLowerCase() + m.slice(1)).join("; ")}. Una persona del equipo lo revisa y te escribe por acá. 🙏`
-        : `¡Gracias! Recibimos el comprobante del pedido *${ped.etiqueta}*. Lo verificamos y te avisamos por acá cuando esté listo. 🙌`;
+        ? `Recibimos el comprobante del pedido *${ped.etiqueta}*, pero antes de confirmarlo hay algo que revisar: ${v.motivos.map((m) => m.charAt(0).toLowerCase() + m.slice(1)).join("; ")}. Una persona del equipo lo revisa y te escribe por acá. 🙏`
+        : `¡Gracias! Recibimos el comprobante del pedido *${ped.etiqueta}*. Lo verificamos y te confirmamos el pedido por acá. 🙌`;
   await enviar(conv, aviso);
 }
 
