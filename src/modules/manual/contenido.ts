@@ -30,6 +30,7 @@ export const LLEGAR: Record<string, [string, string?]> = {
   "abrir-caja": ["Caja", "Apertura y cierre"], retiro: ["Caja", "Apertura y cierre"], "cerrar-caja": ["Caja", "Apertura y cierre"],
   vender: ["Caja", "Nueva venta"], factura: ["Caja", "Nueva venta"], credito: ["Caja", "Nueva venta"],
   ordenes: ["Caja", "Órdenes de venta"], "nota-credito": ["Caja", "Órdenes de venta"],
+  envios: ["Caja", "Envíos"], "envios-config": ["Caja", "Envíos"],
   pedidos: ["Caja", "Pedidos"], mesas: ["Caja", "Pedidos de mesas"], cocina: ["Caja", "Cocina"],
   "mesas-config": ["Configuración", "Mesas y QR"],
   recetas: ["Inventario", "Recetas"], produccion: ["Inventario", "Producción"],
@@ -73,13 +74,19 @@ export const GUIAS: Guia[] = [
     id: "dia-comercio", grupo: "Primeros pasos", rubro: "comercio", titulo: "Un día de trabajo en tu negocio", resumen: "El orden de las tareas, de la mañana a la noche.",
     bloques: [
       { texto: "Si recién empezás, leé esto primero. Cada paso tiene su guía propia en este manual, con imágenes." },
-      { pasos: [
-        { t: "A la mañana, abrí la caja y anotá con cuánto cambio arrancás." },
-        { t: "Si trabajás con vendedores, ellos arman el pedido del cliente y lo mandan a caja." },
-        { t: "El cajero cobra: los pedidos que llegan o las ventas directas.", d: "El stock baja solo." },
-        { t: "Cuando llega mercadería, cargá la factura como compra.", d: "El stock sube y el costo se actualiza solo." },
-        { t: "Cuando un cliente te paga una deuda, registrá el cobro." },
-        { t: "A la noche, contá el efectivo y cerrá la caja.", d: "Si algo no coincide, el sistema te pide el motivo." },
+      { img: "panel-caja", alt: "Panel de Caja con sus tarjetas", pasos: [
+        { t: "A la mañana, abrí la caja y anotá con cuánto cambio arrancás.", d: "Está en Caja › Apertura y cierre.", marca: "Apertura y cierre" },
+        { t: "Si trabajás con vendedores, ellos arman el pedido del cliente y lo mandan a caja.", d: "Está en Caja › Pedidos.", marca: "Pedidos" },
+        { t: "El cajero cobra: los pedidos que llegan o las ventas directas.", d: "Está en Caja › Nueva venta. El stock baja solo.", marca: "Nueva venta" },
+      ] },
+      { img: "panel-gastos", alt: "Panel de Gastos empresariales", pasos: [
+        { t: "Cuando llega mercadería, cargá la factura como compra.", d: "Está en Gastos empresariales › Compras y gastos. El stock sube y el costo se actualiza solo.", marca: "Compras y gastos" },
+      ] },
+      { img: "panel-finanzas", alt: "Panel de Finanzas", pasos: [
+        { t: "Cuando un cliente te paga una deuda, registrá el cobro.", d: "Está en Finanzas › Pagos.", marca: "Pagos" },
+      ] },
+      { img: "panel-caja", alt: "Panel de Caja con sus tarjetas", pasos: [
+        { t: "A la noche, contá el efectivo y cerrá la caja.", d: "Otra vez en Caja › Apertura y cierre. Si algo no coincide, el sistema te pide el motivo.", marca: "Apertura y cierre" },
       ] },
       { consejo: "Cerrá la caja todos los días. Así, si falta plata, sabés de qué día es y se encuentra rápido." },
     ],
@@ -106,7 +113,7 @@ export const GUIAS: Guia[] = [
       { img: "inicio", alt: "Pantalla de Inicio con el menú a la izquierda", pasos: [
         { t: "Tocá una sección del menú para entrar.", d: "En el celular, el menú se abre con el botón de las tres rayitas.", marca: "Caja" },
         { t: "¿No encontrás una pantalla? Tocá Buscar.", d: "Escribí lo que necesitás, por ejemplo «cerrar caja». También abre con la tecla /.", marca: "Buscar…" },
-        { t: "La campanita avisa lo que necesita tu atención.", d: "El número rojo dice cuántos avisos tenés.", marca: "2" },
+        { t: "La campanita avisa lo que necesita tu atención.", d: "Cuando hay avisos, aparece un número rojo que dice cuántos son.", marca: "2" },
         { t: "El botón Manual abre esta ayuda, desde cualquier pantalla.", marca: "Manual" },
         { t: "Tocá tu nombre para salir del sistema.", d: "Si la computadora la usan varios, salí siempre al terminar.", marca: "admin@demo.neura.com.py" },
       ] },
@@ -184,7 +191,8 @@ export const GUIAS: Guia[] = [
         { t: "Elegí el cliente.", d: "A crédito es obligatorio, porque alguien tiene que quedar debiendo.", marca: "Cliente *" },
         { t: "Escribí en cuántas cuotas paga.", d: "Con 1, paga todo junto.", marca: "Cuotas" },
         { t: "Escribí en cuántos días vence.", d: "Abajo ves la fecha exacta.", marca: "Vence en" },
-        { t: "Cargá los productos y cobrá como siempre.", d: "No entra plata a la caja: queda la deuda del cliente." },
+        { t: "Si te deja una parte ahora, escribila en Entrega inicial.", d: "Esa plata sí entra a la caja; el resto queda como deuda.", marca: "Entrega inicial" },
+        { t: "Cargá los productos y cobrá como siempre.", d: "No entra plata a la caja: queda la deuda del cliente.", marca: "Escaneá el código o buscá por nombre/SKU…" },
       ] },
       { texto: "Cuando el cliente te pague, seguí la guía «Registrar el pago de una deuda»." },
       { ojo: "Si el cliente tiene límite de crédito y esta venta lo pasa, el sistema no te deja venderle." },
@@ -239,8 +247,11 @@ export const GUIAS: Guia[] = [
   {
     id: "nota-credito", grupo: "Caja y ventas", ruta: "/caja/notas-credito", titulo: "Devolver un producto (nota de crédito)", resumen: "El cliente devuelve algo o le hacés un descuento después de la venta.",
     bloques: [
-      { pasos: [
-        { t: "Abrí la venta y tocá Nota de crédito." },
+      { img: "caja-ordenes", alt: "Lista de órdenes de venta", pasos: [
+        { t: "En Órdenes de venta, tocá la venta que te devuelven.", marca: "VTA-005075" },
+      ] },
+      { img: "venta-detalle", alt: "Detalle de una venta", pasos: [
+        { t: "Tocá Nota de crédito.", marca: "Nota de crédito" },
       ] },
       { img: "nc-modal", alt: "Ventana de nota de crédito", pasos: [
         { t: "Si devuelve mercadería, dejá Devolver productos.", marca: "Devolver productos" },
@@ -255,21 +266,73 @@ export const GUIAS: Guia[] = [
       { consejo: "Si la venta era a crédito y todavía no pagó, la nota baja lo que debe: no sale plata de la caja." },
     ],
   },
+  {
+    id: "envios", grupo: "Caja y ventas", ruta: "/caja/envios", titulo: "Seguir las entregas a domicilio", resumen: "Cada venta con envío, del pedido a la puerta del cliente.",
+    bloques: [
+      { img: "venta-vacia", alt: "Nueva venta con la opción de entrega", pasos: [
+        { t: "Al vender, dejá A domicilio si hay que llevarlo.", d: "Así la venta cae sola en el tablero de Envíos.", marca: "A domicilio" },
+        { t: "Si el cliente se lo lleva, tocá En local.", d: "Esa venta no va al tablero.", marca: "En local" },
+        { t: "Escribí la dirección de entrega.", marca: "Dirección de entrega" },
+      ] },
+      { img: "envios-tablero", alt: "Tablero de envíos con una columna por estado", pasos: [
+        { t: "Cada venta a domicilio aparece en la primera columna.", marca: "PENDIENTE" },
+        { t: "Buscá por cliente, número, dirección, teléfono o producto.", marca: "Buscar cliente, N°, dirección, teléfono, producto…" },
+        { t: "Con Chofer ves solo las entregas de un repartidor.", marca: "Chofer" },
+        { t: "Para pasarla de columna, arrastrá la tarjeta o elegí el estado en Mover a.", marca: "Mover a" },
+        { t: "Tocá Ver detalle completo para abrir la entrega.", marca: "Ver detalle completo" },
+      ] },
+      { img: "envios-detalle", alt: "Detalle de una entrega", pasos: [
+        { t: "Tocá el estado en el que está la entrega.", d: "Por ejemplo, Preparando o En camino.", marca: "Estado" },
+        { t: "Elegí el chofer que la lleva.", marca: "Sin chofer" },
+        { t: "Revisá la dirección y el teléfono.", marca: "Dirección" },
+        { t: "Si sabés a qué hora llega, cargá la hora estimada.", marca: "Hora estimada" },
+        { t: "Tocá Guardar datos.", marca: "Guardar datos" },
+      ] },
+      { consejo: "Al final de cada entrega está la línea de tiempo: por qué estados pasó y a qué hora." },
+    ],
+  },
+  {
+    id: "envios-config", grupo: "Caja y ventas", ruta: "/caja/envios", titulo: "Preparar los envíos: estados y choferes", resumen: "Las columnas del tablero y quién reparte. Se hace una sola vez.",
+    bloques: [
+      { img: "envios-tablero", alt: "Tablero de envíos", pasos: [
+        { t: "Tocá Configurar.", marca: "Configurar" },
+      ] },
+      { img: "envios-estados", alt: "Estados del tablero de envíos", pasos: [
+        { t: "En Estados están las columnas del tablero.", d: "El Inicial es donde cae cada venta. Los Finales marcan la hora de entrega.", marca: "Estados" },
+        { t: "Tocá Nuevo estado para sumar una columna.", d: "Con el lápiz cambiás el nombre, el color o el orden.", marca: "Nuevo estado" },
+        { t: "Tocá Choferes para cargar quién reparte.", marca: "Choferes" },
+      ] },
+      { img: "envios-chofer", alt: "Formulario de nuevo chofer", pasos: [
+        { t: "Escribí el nombre del chofer.", marca: "Nombre *" },
+        { t: "Cargá su teléfono.", marca: "Teléfono *" },
+        { t: "Cargá su cédula.", d: "Los tres datos son obligatorios.", marca: "CI / Documento *" },
+        { t: "Tocá Guardar.", marca: "Guardar" },
+      ] },
+      { consejo: "Si un chofer deja de trabajar, apagale Activo: ya no aparece para asignar y sus entregas viejas quedan." },
+    ],
+  },
 
   // ── Pedidos y mesas ──────────────────────────────────────────────────────────
   {
     id: "pedidos", grupo: "Pedidos y mesas", ruta: "/caja/pedidos", titulo: "Pedidos de mostrador", resumen: "El vendedor arma el pedido y la caja lo cobra.",
     bloques: [
       { img: "caja-pedidos", alt: "Pantalla de pedidos de mostrador", pasos: [
-        { t: "Buscá los productos arriba o escaneá el código." },
+        { t: "Buscá los productos arriba o escaneá el código.", marca: "Buscá por nombre, código o escaneá…" },
         { t: "Si el cliente te da sus datos, elegilo.", d: "No es obligatorio.", marca: "Cliente (opcional)" },
         { t: "Si hace falta, escribí una aclaración.", marca: "Nota (opcional)" },
-        { t: "Tocá Enviar a caja.", d: "El pedido recibe un número: decíselo al cliente.", marca: "Enviar a caja" },
-        { t: "Abajo ves los pedidos del día y en qué estado están.", marca: "Pedidos de hoy" },
+        { t: "Tocá Enviar a caja.", marca: "Enviar a caja" },
+        { t: "Al costado ves los pedidos del día y en qué estado están.", marca: "Pedidos de hoy" },
+      ] },
+      { img: "caja-pedido-enviado", alt: "Aviso de pedido enviado a caja, con su número", pasos: [
+        { t: "El pedido recibe un número: decíselo al cliente.", d: "Con ese número lo busca el cajero.", marca: "P-0007" },
+        { t: "Tocá Nuevo pedido para atender al siguiente.", marca: "Nuevo pedido" },
       ] },
       { img: "venta-porcobrar-pedido", alt: "Nueva venta con los pedidos por cobrar", pasos: [
-        { t: "En Nueva venta, el cajero toca Pedidos por cobrar.", d: "Elige el pedido del cliente y se carga solo.", marca: "Pedidos por cobrar" },
-        { t: "Después cobra como en una venta común.", d: "La comisión es de quien armó el pedido." },
+        { t: "En Nueva venta, el cajero toca Pedidos por cobrar.", marca: "Pedidos por cobrar" },
+      ] },
+      { img: "venta-porcobrar-lista", alt: "Lista de pedidos por cobrar", pasos: [
+        { t: "Tocá el pedido del cliente: se carga solo en la venta.", d: "También podés escribir o escanear el número.", marca: "P-0007" },
+        { t: "Después cobrá como en una venta común.", d: "La comisión es de quien armó el pedido.", marca: "Cargar" },
       ] },
       { consejo: "El stock baja recién cuando se cobra. Un pedido sin cobrar no descuenta nada." },
     ],
@@ -401,7 +464,9 @@ export const GUIAS: Guia[] = [
         { t: "Escribí el nombre como querés que aparezca en el ticket.", marca: "Nombre *" },
         { t: "El SKU es su código interno.", d: "Tocá Generar y listo.", marca: "SKU *" },
         { t: "Si trae código de barras, pasá el lector acá.", marca: "Código de barras (opcional)" },
-        { t: "Bajá hasta Precios y cargá el precio de venta.", d: "Va con IVA incluido. El IVA viene en 10 %: si es otro, cambialo al lado del precio. Después tocá Crear producto." },
+        { t: "En Precios, cargá el precio de venta.", d: "Va con IVA incluido.", marca: "Precio de venta" },
+        { t: "El IVA viene en 10 %: si es otro, cambialo acá.", marca: "IVA" },
+        { t: "Tocá Crear producto.", marca: "Crear producto" },
       ] },
       { consejo: "No hace falta cargar el stock acá: cuando registres la primera compra, sube solo." },
     ],
@@ -432,7 +497,7 @@ export const GUIAS: Guia[] = [
         { t: "Elegí de dónde sale.", marca: "Sale de" },
         { t: "Elegí a dónde llega.", marca: "Llega a" },
         { t: "Buscá los productos y escribí las cantidades.", marca: "Productos" },
-        { t: "Revisá el motivo, la fecha y, si querés, los datos del transporte.", d: "Guardá y salen del origen." },
+        { t: "Revisá el motivo, la fecha y, si querés, los datos del transporte.", d: "Guardá y salen del origen.", marca: "Motivo del traslado" },
       ] },
       { img: "inventario-traslados", alt: "Lista de traslados", pasos: [
         { t: "El traslado queda En tránsito hasta que lo reciben.", marca: "En tránsito" },
@@ -525,7 +590,7 @@ export const GUIAS: Guia[] = [
       { img: "recibir-orden", alt: "Pantalla para recibir una orden de compra", pasos: [
         { t: "Copiá el número de la factura del proveedor.", marca: "Número *" },
         { t: "Corregí la cantidad a lo que llegó de verdad.", d: "Lo que no llegó queda pendiente en la orden.", marca: "Cantidad" },
-        { t: "Al final, tocá Registrar compra.", d: "Ahí recién sube el stock." },
+        { t: "Al final, tocá Registrar compra.", d: "Ahí recién sube el stock.", marca: "Registrar compra" },
       ] },
     ],
   },
@@ -567,7 +632,7 @@ export const GUIAS: Guia[] = [
       { img: "compras-recurrentes", alt: "Pantalla de gastos recurrentes", pasos: [
         { t: "Con Nueva plantilla cargás cada gasto una sola vez, con su día del mes.", marca: "Nueva plantilla" },
         { t: "Cada mes, tocá Generar gastos: se crean los borradores.", marca: "Generar gastos de noviembre (3)" },
-        { t: "Cuando llega la factura o lo pagás, revisá el monto y confirmalo." },
+        { t: "Cuando llega la factura o lo pagás, revisá el monto y confirmalo.", d: "Lo que vence pronto aparece en Próximos vencimientos.", marca: "Próximos vencimientos" },
       ] },
     ],
   },
@@ -623,7 +688,7 @@ export const GUIAS: Guia[] = [
         { t: "Elegí el cliente.", d: "Si todavía no lo es, usá Prospecto y cargá sus datos.", marca: "Cliente *" },
         { t: "Elegí hasta cuándo vale la oferta.", d: "Por defecto son 15 días.", marca: "Validez" },
         { t: "Elegí si le proponés contado o crédito.", marca: "Condición propuesta" },
-        { t: "Más abajo cargá lo que cotizás y tocá Crear presupuesto." },
+        { t: "Más abajo cargá lo que cotizás y tocá Crear presupuesto.", d: "Queda como borrador hasta que lo mandes.", marca: "Crear presupuesto" },
       ] },
       { img: "presupuesto-detalle", alt: "Detalle de un presupuesto aceptado", pasos: [
         { t: "Descargá el PDF para mandárselo al cliente.", marca: "Descargar PDF" },
@@ -638,7 +703,14 @@ export const GUIAS: Guia[] = [
     bloques: [
       { img: "gestion-clientes", alt: "Pantalla de Gestión del Cliente", pasos: [
         { t: "Escribí el nombre, RUC, teléfono, correo o documento en el único buscador.", marca: "Buscá un cliente" },
-        { t: "Abrí el cliente y registrá el motivo de la consulta.", d: "Eso se llama tipificar, y deja el historial." },
+      ] },
+      { img: "gestion-buscar", alt: "Resultados del buscador de clientes", pasos: [
+        { t: "Tocá el cliente en la lista.", marca: "Despensa Doña Rosa" },
+      ] },
+      { img: "gestion-cliente", alt: "Ficha del cliente con sus acciones y facturas", pasos: [
+        { t: "Tocá Tipificación y registrá el motivo de la consulta.", d: "Así queda el historial de lo que pidió.", marca: "Tipificación" },
+        { t: "En Historial cliente ves todo lo que se habló con él.", marca: "Historial cliente" },
+        { t: "Extracto de cuenta muestra lo que debe y lo que pagó.", marca: "Extracto de cuenta" },
       ] },
     ],
   },
@@ -700,7 +772,11 @@ export const GUIAS: Guia[] = [
         { t: "Si te transfirió, tocá Cobrar.", marca: "Cobrar" },
       ] },
       { img: "pago-cobrar", alt: "Ventana para registrar una transferencia", pasos: [
-        { t: "Marcá qué facturas paga, cargá el monto y los datos de la transferencia, y guardá." },
+        { t: "Marcá qué facturas paga y revisá el monto.", marca: "VTA-003560 · vence 15/10/2026" },
+        { t: "Elegí el banco desde donde te transfirió.", marca: "BANCO DE ORIGEN" },
+        { t: "Escribí el titular y el número de la operación.", marca: "TITULAR (QUIÉN ENVÍA)" },
+        { t: "Adjuntá la foto o el PDF del comprobante.", d: "Es obligatorio.", marca: "Adjuntar imagen o PDF" },
+        { t: "Tocá Registrar.", d: "Queda pendiente hasta que la aprueben.", marca: "Registrar (queda pendiente)" },
       ] },
       { ojo: "La transferencia no baja la deuda hasta que la aprueban en Conciliación. Mirá la guía siguiente." },
       { consejo: "Si te paga de más, lo que sobra queda a favor del cliente y lo puede usar en su próxima compra." },
@@ -710,8 +786,7 @@ export const GUIAS: Guia[] = [
     id: "conciliacion", grupo: "Cobros", ruta: "/cobranzas/conciliacion", titulo: "Aprobar transferencias", resumen: "Controlar que la plata entró al banco.",
     bloques: [
       { img: "conciliacion", alt: "Pantalla de conciliación bancaria", pasos: [
-        { t: "En Pendiente están las transferencias que cargaron.", d: "Comparalas con tu banco.", marca: "Pendiente" },
-        { t: "Si entró, aprobala: recién ahí baja la deuda.", d: "Si no, rechazala." },
+        { t: "En Pendiente están las transferencias que cargaron.", d: "Comparalas con tu banco. Si entró, aprobala: recién ahí baja la deuda. Si no, rechazala.", marca: "Pendiente" },
         { t: "Para no comparar a mano, tocá Cargar extracto y subí el archivo del banco.", marca: "Cargar extracto (Excel o CSV)" },
         { t: "Con Registrar transferencia cargás una que todavía no esté.", marca: "Registrar transferencia" },
       ] },
@@ -783,7 +858,12 @@ export const GUIAS: Guia[] = [
         { t: "Sin asignar son las que nadie tomó todavía.", marca: "Sin asignar" },
         { t: "Dejá tu estado en Disponible para que te lleguen chats.", marca: "Disponible" },
         { t: "En Respuestas tenés textos listos para no escribir siempre lo mismo.", marca: "Respuestas" },
-        { t: "Tocá un chat de la lista para abrirlo.", d: "Escribí abajo y enviá. Al terminar, finalizá la conversación.", marca: "Pedro Gómez" },
+        { t: "Tocá un chat de la lista para abrirlo.", marca: "Pedro Gómez" },
+      ] },
+      { img: "conversacion-abierta", alt: "Un chat abierto con el cliente", pasos: [
+        { t: "Escribí abajo y tocá Enviar.", d: "Si pasaron más de 24 horas desde su último mensaje, WhatsApp solo deja mandar una plantilla.", marca: "Enviar" },
+        { t: "Si lo tiene que atender otra persona, tocá Transferir.", marca: "Transferir" },
+        { t: "Al terminar, tocá los tres puntitos y elegí Finalizar.", marca: "Más acciones del chat" },
       ] },
     ],
   },
@@ -811,7 +891,8 @@ export const GUIAS: Guia[] = [
         { t: "Escribí la razón social como figura en tu constancia de RUC.", marca: "Razón social *" },
         { t: "El nombre de fantasía es el que va grande en los documentos.", marca: "Nombre de fantasía (opcional)" },
         { t: "Cargá el RUC.", d: "El sistema controla que esté bien escrito.", marca: "RUC (opcional)" },
-        { t: "Más abajo van la dirección, el teléfono y el logo.", d: "Guardá al terminar." },
+        { t: "Más abajo van la dirección, el teléfono y el logo.", marca: "Dirección y contacto" },
+        { t: "Tocá Guardar cambios.", marca: "Guardar cambios" },
       ] },
     ],
   },
@@ -849,9 +930,15 @@ export const GUIAS: Guia[] = [
     id: "rubro", grupo: "Configuración", ruta: "/configuracion/funciones", titulo: "Cambiar el rubro y las funciones", resumen: "Prendé solo lo que usa tu negocio.",
     bloques: [
       { img: "config-funciones", alt: "Pantalla Rubro y funciones", pasos: [
-        { t: "Arriba ves lo que viene incluido en todos los rubros.", marca: "BASE, INCLUIDA EN TODOS LOS RUBROS" },
-        { t: "Elegí el rubro que se parece a tu negocio.", marca: "Comercio" },
-        { t: "Después podés prender o apagar cada función, y guardar." },
+        { t: "Elegí el rubro que se parece a tu negocio.", d: "Cada tarjeta dice qué pantallas suma.", marca: "Comercio" },
+      ] },
+      { img: "config-funciones-lista", alt: "Lista de funciones con sus interruptores", pasos: [
+        { t: "Más abajo, tocá Funciones para ver la lista.", marca: "Funciones" },
+        { t: "Prendé o apagá cada función con su interruptor.", d: "Está a la derecha de cada fila.", marca: "Pedidos de mostrador" },
+      ] },
+      { img: "config-funciones-guardar", alt: "Botón Guardar cambios de Rubro y funciones", pasos: [
+        { t: "En Módulos elegís qué secciones del menú se ven.", marca: "Módulos" },
+        { t: "Tocá Guardar cambios.", marca: "Guardar cambios" },
       ] },
       { consejo: "Apagar una función no borra nada: si la volvés a prender, todo queda como estaba. Este manual también cambia según lo que tengas prendido." },
     ],

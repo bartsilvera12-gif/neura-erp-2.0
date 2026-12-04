@@ -3,17 +3,17 @@
   "venta-buscar": {
    "Arroz": {
     "x": 21.3,
-    "y": 44.4
+    "y": 57.9
    },
    "Arroz 1 kg": {
-    "x": 21.2,
-    "y": 51.1
+    "x": 26.4,
+    "y": 64.6
    }
   },
   "venta-item": {
    "ARROZ1K": {
-    "x": 21.7,
-    "y": 68.3
+    "x": 26.1,
+    "y": 81.9
    },
    "Total a cobrar": {
     "x": 64.3,
@@ -26,9 +26,9 @@
   },
   "venta-cobrar": {
    "Efectivo": {
-    "x": 27.4,
-    "y": 35.6,
-    "z": 1.3
+    "z": 1.3,
+    "x": 25.3,
+    "y": 34.3
    },
    "Gs. 50.000": {
     "x": 45.6,
@@ -36,25 +36,76 @@
    },
    "Agregar otra forma de pago (mixto)": {
     "x": 25.3,
-    "y": 52.1
+    "y": 52
    },
    "Cobrar e imprimir": {
-    "x": 61.2,
+    "x": 74.7,
+    "y": 79.2,
+    "lado": "der"
+   },
+   "Volver": {
+    "x": 54.7,
     "y": 79.2
    }
   },
   "inicio": {
    "2": {
     "x": 75,
-    "y": 2
+    "y": 5,
+    "lado": "abajo"
+   },
+   "Inicio": {
+    "x": 7.2,
+    "y": 19.1,
+    "lado": "der"
+   },
+   "Comercial": {
+    "x": 9.8,
+    "y": 23.3,
+    "lado": "der"
    },
    "Caja": {
-    "x": 6.9,
+    "x": 6.7,
     "y": 27.4,
     "lado": "der"
    },
+   "Finanzas": {
+    "x": 8.8,
+    "y": 31.5,
+    "lado": "der"
+   },
+   "Gastos empresariales": {
+    "x": 15.7,
+    "y": 35.6,
+    "lado": "der"
+   },
+   "Inventario": {
+    "x": 9.5,
+    "y": 39.7,
+    "lado": "der"
+   },
+   "Reportes": {
+    "x": 9.2,
+    "y": 43.8,
+    "lado": "der"
+   },
+   "Omnicanal": {
+    "x": 10,
+    "y": 47.9,
+    "lado": "der"
+   },
+   "Configuración": {
+    "x": 11.8,
+    "y": 51.9,
+    "lado": "der"
+   },
+   "RR HH": {
+    "x": 7.6,
+    "y": 56,
+    "lado": "der"
+   },
    "Buscar…": {
-    "x": 8.2,
+    "x": 17.8,
     "y": 14.3,
     "lado": "der"
    },
@@ -63,11 +114,25 @@
     "y": 3.2
    },
    "admin@demo.neura.com.py": {
-    "x": 80.9,
-    "y": 2.4
+    "x": 88,
+    "y": 5.8,
+    "lado": "abajo"
+   },
+   "Todas las sucursales": {
+    "x": 81.4,
+    "y": 12.8
+   },
+   "Notificaciones": {
+    "x": 75,
+    "y": 5,
+    "lado": "abajo"
    },
    "VENTAS DE HOY": {
     "x": 21.3,
+    "y": 19.7
+   },
+   "ESTA SEMANA": {
+    "x": 36.9,
     "y": 19.7
    },
    "ESTE MES": {
@@ -82,54 +147,17 @@
     "x": 83.7,
     "y": 20.5
    },
-   "Todas las sucursales": {
-    "x": 82.5,
-    "y": 12.8
+   "VENTAS POR DÍA · ÚLTIMOS 30 DÍAS": {
+    "x": 22.7,
+    "y": 34.4
    },
-   "Inicio": {
-    "x": 7.3,
-    "y": 19.2,
-    "lado": "der"
+   "LO MÁS VENDIDO DEL MES": {
+    "x": 22.7,
+    "y": 74.1
    },
-   "Comercial": {
-    "x": 9.9,
-    "y": 23.3,
-    "lado": "der"
-   },
-   "Finanzas": {
-    "x": 9,
-    "y": 31.5,
-    "lado": "der"
-   },
-   "Gastos empresariales": {
-    "x": 15.8,
-    "y": 35.6,
-    "lado": "der"
-   },
-   "Inventario": {
-    "x": 9.6,
-    "y": 39.7,
-    "lado": "der"
-   },
-   "Reportes": {
-    "x": 9.3,
-    "y": 43.8,
-    "lado": "der"
-   },
-   "Omnicanal": {
-    "x": 10.2,
-    "y": 47.9,
-    "lado": "der"
-   },
-   "Soporte": {
-    "x": 8.9,
-    "y": 52,
-    "lado": "der"
-   },
-   "Configuración": {
-    "x": 11.9,
-    "y": 56.1,
-    "lado": "der"
+   "CÓMO TE PAGAN": {
+    "x": 49,
+    "y": 74.1
    }
   },
   "caja-turnos": {
@@ -166,34 +194,66 @@
     "y": 31.6
    },
    "Solo ticket": {
-    "x": 83.6,
-    "y": 31.6
+    "x": 36.6,
+    "y": 45.2
    },
    "Factura": {
-    "x": 71.6,
-    "y": 31.6
+    "x": 25.4,
+    "y": 45.2
    },
    "Facturar como cliente ocasional (X)": {
+    "x": 21.3,
+    "y": 48.8
+   },
+   "A domicilio": {
+    "x": 74.7,
+    "y": 31.6
+   },
+   "En local": {
+    "x": 87.6,
+    "y": 31.6
+   },
+   "Dirección de entrega": {
     "x": 71.5,
-    "y": 35.3
+    "y": 36.8
+   },
+   "Contado": {
+    "x": 50.1,
+    "y": 31.6
+   },
+   "Crédito": {
+    "x": 62.5,
+    "y": 31.6
    }
   },
   "venta-credito": {
    "Crédito": {
     "x": 58.5,
-    "y": 24.9
+    "y": 31.5
    },
    "Cliente *": {
     "x": 21.3,
-    "y": 21.3
+    "y": 27.9
+   },
+   "Plan": {
+    "x": 46.4,
+    "y": 35.6
    },
    "Cuotas": {
     "x": 46.4,
-    "y": 29.1
+    "y": 43.2
    },
    "Vence en": {
-    "x": 52,
-    "y": 29.1
+    "x": 52.7,
+    "y": 43.2
+   },
+   "Entrega inicial": {
+    "x": 46.4,
+    "y": 54.5
+   },
+   "Escaneá el código o buscá por nombre/SKU…": {
+    "x": 21.3,
+    "y": 77
    }
   },
   "caja-retiro": {
@@ -237,30 +297,41 @@
   },
   "caja-ordenes": {
    "Todas las fechas": {
-    "x": 51,
-    "y": 30.9
+    "x": 48.1,
+    "y": 38.7
+   },
+   "VTA-005089": {
+    "x": 22.7,
+    "y": 58.3
+   },
+   "Buscar número, producto, SKU, monto…": {
+    "x": 21.9,
+    "y": 38.7
    },
    "VTA-005075": {
-    "x": 21.9,
-    "y": 67.1
+    "x": 22.7,
+    "y": 58.3
    }
   },
   "venta-detalle": {
    "Ver comprobante": {
-    "x": 56.7,
-    "y": 78.7
+    "x": 63.8,
+    "y": 88.4,
+    "lado": "abajo"
    },
    "Corregir": {
     "x": 66.5,
-    "y": 46.5
+    "y": 45.6
    },
    "Anular venta": {
-    "x": 29.1,
-    "y": 78.7
+    "x": 34.9,
+    "y": 88.4,
+    "lado": "abajo"
    },
    "Nota de crédito": {
-    "x": 43.5,
-    "y": 78.7
+    "x": 50.1,
+    "y": 88.4,
+    "lado": "abajo"
    }
   },
   "nc-modal": {
@@ -292,24 +363,44 @@
    }
   },
   "caja-pedidos": {
+   "Buscá por nombre, código o escaneá…": {
+    "x": 21.3,
+    "y": 21.8
+   },
    "Cliente (opcional)": {
     "x": 21.3,
-    "y": 42.2
+    "y": 47.1
    },
    "Nota (opcional)": {
     "x": 41.9,
-    "y": 42.2
+    "y": 47.1
    },
    "Enviar a caja": {
     "x": 45.4,
-    "y": 53.9
+    "y": 61.8
    },
    "Pedidos de hoy": {
     "x": 65.5,
-    "y": 15.6
+    "y": 19.5
+   },
+   "Arroz 1 kg": {
+    "x": 26.2,
+    "y": 31.8
+   },
+   "P-0007": {
+    "x": 66.5,
+    "y": 29.6
    }
   },
   "venta-porcobrar-pedido": {
+   "Pedidos por cobrar (1)": {
+    "x": 24.1,
+    "y": 21.6
+   },
+   "Ver": {
+    "x": 93.1,
+    "y": 21.6
+   },
    "Pedidos por cobrar": {
     "x": 24.1,
     "y": 21.6
@@ -317,39 +408,73 @@
   },
   "inventario-productos": {
    "Categoría: Todas": {
-    "x": 46.4,
-    "y": 31.4,
-    "z": 1.4
+    "x": 45.4,
+    "y": 39.2
+   },
+   "Stock: Todos los depósitos": {
+    "x": 57.6,
+    "y": 39.2
    },
    "STOCK": {
-    "x": 73.5,
-    "y": 37.4
+    "x": 87.7,
+    "y": 46.6
    },
    "Exportar Excel": {
-    "x": 62,
-    "y": 18.7
+    "x": 68.1,
+    "y": 25.7,
+    "lado": "abajo"
    },
    "Importar Excel": {
-    "x": 85.3,
-    "y": 18.7
+    "x": 91.5,
+    "y": 25.7,
+    "lado": "abajo"
+   },
+   "Importación inicial": {
+    "x": 79.8,
+    "y": 24.3,
+    "lado": "abajo"
    },
    "Nuevo producto": {
-    "x": 84.5,
-    "y": 26.7
+    "x": 84.2,
+    "y": 33.3
    }
   },
   "producto-nuevo": {
    "Nombre *": {
     "x": 65.9,
-    "y": 14.1
+    "y": 17.5
    },
    "SKU *": {
     "x": 65.9,
-    "y": 21.4
+    "y": 26.7
+   },
+   "Generar": {
+    "x": 88.7,
+    "y": 30.8
    },
    "Código de barras (opcional)": {
     "x": 56.6,
-    "y": 28.8
+    "y": 35.9
+   },
+   "Categoría": {
+    "x": 56.6,
+    "y": 47.8
+   },
+   "Precio de venta": {
+    "x": 67.4,
+    "y": 74.7
+   },
+   "IVA": {
+    "x": 87,
+    "y": 74.7
+   },
+   "Crear producto": {
+    "x": 85.9,
+    "y": 95.4
+   },
+   "Costo promedio": {
+    "x": 56.6,
+    "y": 74.7
    }
   },
   "inventario-ajustes": {
@@ -383,15 +508,27 @@
   "traslado-nuevo": {
    "Sale de": {
     "x": 21.6,
-    "y": 21.7
+    "y": 27
    },
    "Llega a": {
     "x": 61,
-    "y": 21.7
+    "y": 27
    },
    "Productos": {
     "x": 21.6,
-    "y": 34.2
+    "y": 42.7
+   },
+   "Motivo del traslado": {
+    "x": 21.6,
+    "y": 82.5
+   },
+   "Fecha de inicio": {
+    "x": 59,
+    "y": 82.5
+   },
+   "Nota de remisión": {
+    "x": 21.6,
+    "y": 76.2
    }
   },
   "inventario-traslados": {
@@ -593,12 +730,28 @@
   },
   "compras-recurrentes": {
    "Nueva plantilla": {
-    "x": 88.2,
-    "y": 22.1
+    "x": 85.3,
+    "y": 27.6
+   },
+   "Generar gastos de diciembre (3)": {
+    "x": 74.5,
+    "y": 36.3
+   },
+   "Plantillas": {
+    "x": 21.3,
+    "y": 45.5
+   },
+   "Próximos vencimientos": {
+    "x": 73.5,
+    "y": 45.5
+   },
+   "Sueldos del personal": {
+    "x": 26,
+    "y": 51.5
    },
    "Generar gastos de noviembre (3)": {
-    "x": 74.3,
-    "y": 29.1
+    "x": 74.5,
+    "y": 36.3
    }
   },
   "clientes": {
@@ -689,15 +842,24 @@
   "presupuesto-nuevo": {
    "Cliente *": {
     "x": 21.6,
-    "y": 25.1
+    "y": 34.5
+   },
+   "Prospecto": {
+    "x": 62.7,
+    "y": 31.1,
+    "lado": "abajo"
    },
    "Validez": {
     "x": 44.9,
-    "y": 42.4
+    "y": 58.3
    },
    "Condición propuesta": {
     "x": 44.9,
-    "y": 51.6
+    "y": 70.8
+   },
+   "Crear presupuesto": {
+    "x": 72.1,
+    "y": 54.4
    }
   },
   "presupuesto-detalle": {
@@ -716,8 +878,12 @@
   },
   "gestion-clientes": {
    "Buscá un cliente": {
-    "x": 32.9,
-    "y": 44.7
+    "x": 35.1,
+    "y": 53.2
+   },
+   "Nombre, RUC, teléfono, correo, documento, código…": {
+    "x": 35.1,
+    "y": 53.2
    }
   },
   "comisiones": {
@@ -801,7 +967,37 @@
     "y": 52.7
    }
   },
-  "pago-cobrar": {},
+  "pago-cobrar": {
+   "VTA-003560 · vence 15/10/2026": {
+    "x": 34.2,
+    "y": 29.9
+   },
+   "FECHA DE LA TRANSFERENCIA": {
+    "x": 31.3,
+    "y": 45.2
+   },
+   "BANCO DE ORIGEN": {
+    "x": 50.2,
+    "y": 45.2
+   },
+   "TITULAR (QUIÉN ENVÍA)": {
+    "x": 31.3,
+    "y": 54.5
+   },
+   "Adjuntar imagen o PDF": {
+    "x": 31.3,
+    "y": 76.5
+   },
+   "Registrar (queda pendiente)": {
+    "x": 68.7,
+    "y": 85,
+    "lado": "der"
+   },
+   "N° de comprobante": {
+    "x": 31.3,
+    "y": 63.5
+   }
+  },
   "conciliacion": {
    "Pendiente": {
     "x": 21,
@@ -886,25 +1082,41 @@
    }
   },
   "conversaciones": {
-   "Mías": {
-    "x": 20.4,
-    "y": 16
-   },
-   "Sin asignar": {
-    "x": 26.8,
-    "y": 16
+   "Cerradas": {
+    "x": 46.6,
+    "y": 21.8,
+    "lado": "abajo"
    },
    "Disponible": {
-    "x": 89.7,
-    "y": 14
+    "x": 50.4,
+    "y": 22.9
    },
    "Respuestas": {
-    "x": 50.4,
-    "y": 18.3
+    "x": 60.3,
+    "y": 22.9
    },
    "Pedro Gómez": {
-    "x": 21.2,
-    "y": 25.5
+    "x": 24.6,
+    "y": 44
+   },
+   "Kiosco El Sol": {
+    "x": 24.6,
+    "y": 31.8
+   },
+   "Mías": {
+    "x": 23.7,
+    "y": 21.8,
+    "lado": "abajo"
+   },
+   "Sin asignar": {
+    "x": 31.6,
+    "y": 21.8,
+    "lado": "abajo"
+   },
+   "Todas": {
+    "x": 39.7,
+    "y": 21.8,
+    "lado": "abajo"
    }
   },
   "soporte": {
@@ -939,15 +1151,27 @@
   "config-empresa": {
    "Razón social *": {
     "x": 21.6,
-    "y": 30.9
+    "y": 38.5
    },
    "Nombre de fantasía (opcional)": {
     "x": 21.6,
-    "y": 40.1
+    "y": 50.1
    },
    "RUC (opcional)": {
     "x": 58.6,
-    "y": 40.1
+    "y": 50.1
+   },
+   "Dirección y contacto": {
+    "x": 25.1,
+    "y": 82.9
+   },
+   "Guardar cambios": {
+    "x": 83.3,
+    "y": 93.2
+   },
+   "Actividad económica (opcional)": {
+    "x": 21.6,
+    "y": 62.1
    }
   },
   "config-facturacion": {
@@ -999,15 +1223,17 @@
    }
   },
   "config-funciones": {
-   "BASE, INCLUIDA EN TODOS LOS RUBROS": {
-    "x": 22.8,
-    "y": 31.6,
-    "z": 1
-   },
    "Comercio": {
-    "x": 22,
-    "y": 42.5,
-    "z": 1
+    "x": 27,
+    "y": 44
+   },
+   "Gastronomía": {
+    "x": 51.9,
+    "y": 44
+   },
+   "Rubro": {
+    "x": 25.1,
+    "y": 34.5
    }
   },
   "config-comisiones": {
@@ -1054,163 +1280,183 @@
   "panel-caja": {
    "Nueva venta": {
     "x": 21.3,
-    "y": 30.8
+    "y": 38.4
    },
    "Apertura y cierre": {
     "x": 47.6,
-    "y": 30.8
+    "y": 38.4
    },
    "Órdenes de venta": {
     "x": 74,
-    "y": 30.8
+    "y": 38.4
    },
    "Notas de crédito": {
     "x": 21.3,
-    "y": 47.4
+    "y": 59.2
    },
    "Pedidos": {
     "x": 47.6,
-    "y": 47.4
+    "y": 59.2
+   },
+   "Pedidos de WhatsApp": {
+    "x": 74,
+    "y": 59.2
+   },
+   "Envíos": {
+    "x": 21.3,
+    "y": 79.9
    }
   },
   "panel-inventario": {
    "Productos": {
     "x": 21.3,
-    "y": 30.8
+    "y": 38.4
    },
    "Movimientos": {
     "x": 47.6,
-    "y": 30.8
+    "y": 38.4
    },
    "Traslados": {
     "x": 74,
-    "y": 30.8
+    "y": 38.4
    },
    "Ajustes y pérdidas": {
     "x": 21.3,
-    "y": 47.4
+    "y": 59.2
    },
    "Vencimientos": {
     "x": 47.6,
-    "y": 47.4
+    "y": 59.2
    },
    "Categorías": {
     "x": 74,
-    "y": 47.4
+    "y": 59.2
    },
    "Depósitos": {
     "x": 21.3,
-    "y": 64
+    "y": 79.9
    }
   },
   "panel-gastos": {
    "Compras y gastos": {
     "x": 21.3,
-    "y": 30.8
+    "y": 38.4
    },
    "Órdenes de compra": {
     "x": 47.6,
-    "y": 30.8
+    "y": 38.4
    },
    "Proveedores": {
     "x": 74,
-    "y": 30.8
+    "y": 38.4
    },
    "Pagos a proveedores": {
     "x": 21.3,
-    "y": 47.4
+    "y": 59.2
    },
    "Recurrentes": {
     "x": 47.6,
-    "y": 47.4
+    "y": 59.2
    }
   },
   "panel-comercial": {
    "Clientes": {
     "x": 21.3,
-    "y": 30.8
+    "y": 38.4
    },
    "CRM Funnel": {
     "x": 47.6,
-    "y": 30.8
+    "y": 38.4
    },
    "Presupuestos": {
     "x": 74,
-    "y": 30.8
+    "y": 38.4
    },
    "Gestión Clientes": {
     "x": 21.3,
-    "y": 47.4
+    "y": 59.2
    },
    "Comisiones": {
     "x": 47.6,
-    "y": 47.4
+    "y": 59.2
    },
    "Planes": {
     "x": 74,
-    "y": 47.4
+    "y": 59.2
    },
    "Agenda": {
     "x": 21.3,
-    "y": 64
+    "y": 79.9
    }
   },
   "panel-finanzas": {
    "Cobranzas": {
     "x": 21.3,
-    "y": 30.8
+    "y": 38.4
    },
    "Conciliación": {
     "x": 47.6,
-    "y": 30.8
+    "y": 38.4
    },
    "Pagos": {
     "x": 74,
-    "y": 30.8
+    "y": 38.4
    }
   },
   "panel-omnicanal": {
    "Conversaciones": {
     "x": 21.3,
-    "y": 30.8
+    "y": 38.4
    },
    "Finalizadas": {
     "x": 47.6,
-    "y": 30.8
+    "y": 38.4
    },
    "Monitoreo": {
     "x": 74,
-    "y": 30.8
+    "y": 38.4
    },
    "Historial omnicanal": {
     "x": 21.3,
-    "y": 47.4
+    "y": 59.2
    },
    "Canales de WhatsApp": {
     "x": 47.6,
-    "y": 47.4
+    "y": 59.2
+   },
+   "Análisis de conversaciones": {
+    "x": 74,
+    "y": 59.2
+   },
+   "Bot vendedor": {
+    "x": 21.3,
+    "y": 79.9
    }
   },
   "panel-config": {
    "Datos de la empresa": {
     "x": 21.3,
-    "y": 30.8
+    "y": 38.4
    },
    "Tickets y facturación": {
     "x": 47.6,
-    "y": 30.8
+    "y": 38.4
    },
    "Rubro y funciones": {
     "x": 74,
-    "y": 30.8
+    "y": 38.4
    },
    "Comisiones": {
     "x": 21.3,
-    "y": 47.4
+    "y": 59.2
    },
    "Usuarios": {
+    "x": 74,
+    "y": 59.2
+   },
+   "Planes de cuotas y mora": {
     "x": 47.6,
-    "y": 47.4
+    "y": 59.2
    }
   },
   "proveedores": {
@@ -1227,47 +1473,328 @@
   },
   "canales-lista": {
    "Conectar un WhatsApp": {
-    "x": 81.3,
-    "y": 24.1
+    "x": 20,
+    "y": 30.6
    }
   },
   "canales-nuevo": {
    "YCloud": {
+    "x": 37.5,
+    "y": 27.8,
+    "lado": "abajo"
+   },
+   "Meta (API oficial)": {
+    "x": 50,
+    "y": 27.8,
+    "lado": "abajo"
+   },
+   "WhatsApp por QR": {
+    "x": 62.4,
+    "y": 27.8,
+    "lado": "abajo"
+   },
+   "Nombre": {
     "x": 31.3,
-    "y": 27.8
+    "y": 30.7
    },
    "Número de WhatsApp Business": {
     "x": 31.3,
-    "y": 43.4
+    "y": 42.5
    },
    "API key": {
     "x": 31.3,
-    "y": 53.9
+    "y": 54.4
    },
    "Secreto del webhook": {
     "x": 31.3,
-    "y": 64.4
+    "y": 66.2
    },
    "Guardar": {
-    "x": 65,
-    "y": 80.5,
-    "lado": "abajo"
+    "x": 68.7,
+    "y": 82,
+    "lado": "der"
    }
   },
   "canales-tarjeta": {
    "URL del webhook (pegala en el proveedor)": {
-    "x": 61.2,
-    "y": 43.5
+    "x": 60.8,
+    "y": 49.9
    },
    "Probar conexión": {
-    "x": 73.9,
-    "y": 57.8,
+    "x": 73.5,
+    "y": 64.3,
     "lado": "abajo"
    },
    "Prender": {
-    "x": 85.1,
-    "y": 57.8,
+    "x": 84.7,
+    "y": 64.3,
     "lado": "abajo"
+   },
+   "Editar": {
+    "x": 63.8,
+    "y": 64.3,
+    "lado": "abajo"
+   },
+   "Apagado": {
+    "x": 90.4,
+    "y": 38.6
+   }
+  },
+  "caja-pedido-enviado": {
+   "P-0007": {
+    "x": 40.6,
+    "y": 41
+   },
+   "Imprimir comprobante": {
+    "x": 34.1,
+    "y": 62.6
+   },
+   "Nuevo pedido": {
+    "x": 34.1,
+    "y": 69.6
+   }
+  },
+  "venta-porcobrar-lista": {
+   "P-0007": {
+    "x": 31.3,
+    "y": 56.6
+   },
+   "Cargar": {
+    "x": 68.8,
+    "y": 56.6,
+    "lado": "der"
+   }
+  },
+  "conversacion-abierta": {
+   "Transferir": {
+    "x": 85,
+    "y": 29.8
+   },
+   "Enviar": {
+    "x": 89.2,
+    "y": 94
+   },
+   "Elegir plantilla": {
+    "x": 88.5,
+    "y": 85.8
+   },
+   "Pedro Gómez": {
+    "x": 51.6,
+    "y": 29.8
+   },
+   "Simular entrante": {
+    "x": 69.4,
+    "y": 22.9
+   },
+   "ABIERTA": {
+    "x": 61.8,
+    "y": 34.8
+   },
+   "Más acciones del chat": {
+    "x": 95.1,
+    "y": 32.3,
+    "lado": "abajo"
+   },
+   "Insertar respuesta rápida": {
+    "x": 56.8,
+    "y": 94
+   },
+   "Nota interna": {
+    "x": 62.7,
+    "y": 94
+   }
+  },
+  "config-funciones-lista": {
+   "Funciones": {
+    "x": 25.1,
+    "y": 33.8
+   },
+   "Pedidos de mostrador": {
+    "x": 22.6,
+    "y": 76.2
+   },
+   "Mesas y QR": {
+    "x": 22.6,
+    "y": 49.3
+   }
+  },
+  "config-funciones-guardar": {
+   "Funciones": {
+    "x": 25.1,
+    "y": 33.8
+   },
+   "Módulos": {
+    "x": 25.1,
+    "y": 44.5
+   },
+   "Guardar cambios": {
+    "x": 86.2,
+    "y": 54.4
+   }
+  },
+  "envios-tablero": {
+   "Buscar cliente, N°, dirección, teléfono, producto…": {
+    "x": 22.7,
+    "y": 32.3
+   },
+   "Configurar": {
+    "x": 85.5,
+    "y": 16
+   },
+   "PENDIENTE": {
+    "x": 24.9,
+    "y": 41.4
+   },
+   "PREPARANDO": {
+    "x": 54.3,
+    "y": 41.4
+   },
+   "Diego Fernández": {
+    "x": 24.9,
+    "y": 46.4
+   },
+   "Ver detalle completo": {
+    "x": 24,
+    "y": 82
+   },
+   "Mover a": {
+    "x": 24.7,
+    "y": 85.6
+   },
+   "Chofer": {
+    "x": 83.4,
+    "y": 32.3
+   }
+  },
+  "envios-detalle": {
+   "Estado": {
+    "x": 34.1,
+    "y": 16.3
+   },
+   "Preparando": {
+    "x": 46.8,
+    "y": 21.8,
+    "lado": "abajo"
+   },
+   "Chofer": {
+    "x": 34.1,
+    "y": 29.2
+   },
+   "Sin chofer": {
+    "x": 34.1,
+    "y": 33.6
+   },
+   "Dirección": {
+    "x": 34.1,
+    "y": 55.5
+   },
+   "Teléfono": {
+    "x": 34.1,
+    "y": 73.9
+   },
+   "Hora estimada": {
+    "x": 49.7,
+    "y": 73.9
+   },
+   "Guardar datos": {
+    "x": 65.9,
+    "y": 92.9,
+    "lado": "der"
+   },
+   "Cerrar": {
+    "x": 49,
+    "y": 92.9
+   }
+  },
+  "envios-estados": {
+   "Estados": {
+    "x": 28.7,
+    "y": 31.3,
+    "lado": "abajo"
+   },
+   "Choferes": {
+    "x": 34.8,
+    "y": 31.3,
+    "lado": "abajo"
+   },
+   "Pendiente": {
+    "x": 25.3,
+    "y": 38.9
+   },
+   "Inicial": {
+    "x": 25.3,
+    "y": 38.9
+   },
+   "Nuevo estado": {
+    "x": 25.3,
+    "y": 69.7
+   },
+   "Listo": {
+    "x": 69.2,
+    "y": 78.7
+   }
+  },
+  "envios-chofer": {
+   "Nombre *": {
+    "x": 34.1,
+    "y": 37.7
+   },
+   "Teléfono *": {
+    "x": 34.1,
+    "y": 46.9
+   },
+   "CI / Documento *": {
+    "x": 50.2,
+    "y": 46.9
+   },
+   "Activo": {
+    "x": 34.1,
+    "y": 58.8
+   },
+   "Guardar": {
+    "x": 65.9,
+    "y": 69.2,
+    "lado": "der"
+   }
+  },
+  "gestion-buscar": {
+   "Despensa Doña Rosa": {
+    "x": 32.3,
+    "y": 59.5
+   }
+  },
+  "gestion-cliente": {
+   "Tipificación": {
+    "x": 21.6,
+    "y": 52.3
+   },
+   "Contactos": {
+    "x": 34.3,
+    "y": 54.1,
+    "lado": "abajo"
+   },
+   "Facturar venta": {
+    "x": 51.9,
+    "y": 53.2,
+    "lado": "abajo"
+   },
+   "Historial cliente": {
+    "x": 26.8,
+    "y": 58.4,
+    "lado": "abajo"
+   },
+   "Extracto de cuenta": {
+    "x": 37.6,
+    "y": 58.4,
+    "lado": "abajo"
+   },
+   "FACTURAS": {
+    "x": 85.9,
+    "y": 25.6
+   },
+   "Despensa Doña Rosa": {
+    "x": 21.3,
+    "y": 25.6
    }
   }
  },

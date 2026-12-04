@@ -411,7 +411,7 @@ function ModalEnvioDetalle({ env, estados, choferes, ocupado, onClose, onMover, 
     <ModalDocumento titulo={env.cliente_nombre || "Envío"} subtitulo={`${env.numero ? `#${env.numero} · ` : ""}${gs(env.total)}`} ancho="max-w-md" onClose={busy ? undefined : onClose}
       footer={<>
         <button type="button" onClick={onClose} disabled={busy} className={`${BOTON_SECUNDARIO} max-sm:min-h-11 max-sm:flex-1`}>Cerrar</button>
-        <button type="button" onClick={() => void guardar()} disabled={busy} className={`${BOTON_PRIMARIO} max-sm:min-h-11 max-sm:flex-[2]`}>
+        <button type="button" onClick={() => void guardar()} disabled={busy} className={`${BOTON_PRIMARIO} bg-[var(--brand)] max-sm:min-h-11 max-sm:flex-[2]`}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Guardar datos
         </button>
       </>}>
@@ -625,7 +625,7 @@ function EditarEstado({ estado, ordenSugerido, onClose, onGuardado }: { estado: 
       footer={<>
         {estado && !estado.usado ? <button type="button" onClick={() => void eliminar()} disabled={busy} className="mr-auto inline-flex items-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /> Eliminar</button> : null}
         <button type="button" onClick={onClose} disabled={busy} className={`${BOTON_SECUNDARIO} max-sm:min-h-11 max-sm:flex-1`}>Cancelar</button>
-        <button type="button" onClick={() => void guardar()} disabled={busy || !nombre.trim()} className={`${BOTON_PRIMARIO} max-sm:min-h-11 max-sm:flex-[2]`}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Guardar</button>
+        <button type="button" onClick={() => void guardar()} disabled={busy || !nombre.trim()} className={`${BOTON_PRIMARIO} bg-[var(--brand)] max-sm:min-h-11 max-sm:flex-[2]`}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Guardar</button>
       </>}>
       <div className="space-y-3">
         {error ? <p className="rounded-lg bg-rose-50 p-2.5 text-xs text-rose-700">{error}</p> : null}
@@ -696,7 +696,7 @@ function EditarChofer({ chofer, onClose, onGuardado }: { chofer: EnvioChofer | n
       footer={<>
         {chofer && !chofer.usado ? <button type="button" onClick={() => void eliminar()} disabled={busy} className="mr-auto inline-flex items-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /> Eliminar</button> : null}
         <button type="button" onClick={onClose} disabled={busy} className={`${BOTON_SECUNDARIO} max-sm:min-h-11 max-sm:flex-1`}>Cancelar</button>
-        <button type="button" onClick={() => void guardar()} disabled={busy || !completo} className={`${BOTON_PRIMARIO} max-sm:min-h-11 max-sm:flex-[2]`}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Guardar</button>
+        <button type="button" onClick={() => void guardar()} disabled={busy || !completo} className={`${BOTON_PRIMARIO} bg-[var(--brand)] max-sm:min-h-11 max-sm:flex-[2]`}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Guardar</button>
       </>}>
       <div className="space-y-3">
         {error ? <p className="rounded-lg bg-rose-50 p-2.5 text-xs text-rose-700">{error}</p> : null}
