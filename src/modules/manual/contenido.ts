@@ -95,14 +95,22 @@ export const GUIAS: Guia[] = [
     id: "dia-gastronomia", grupo: "Primeros pasos", rubro: "gastronomia", titulo: "Un día de trabajo en tu local", resumen: "El orden de las tareas, de la apertura al cierre.",
     bloques: [
       { texto: "Si recién empezás, leé esto primero. Cada paso tiene su guía propia en este manual, con imágenes." },
-      { pasos: [
-        { t: "Antes de abrir, abrí la caja y anotá con cuánto cambio arrancás." },
-        { t: "El cliente escanea el QR de su mesa y hace el pedido desde su celular." },
-        { t: "La caja acepta el pedido en Pedidos de mesas, y pasa a la cocina." },
-        { t: "La cocina lo prepara y lo marca como listo.", d: "Los ingredientes se descuentan cuando se cobra." },
-        { t: "Cuando la mesa pide la cuenta, se envía a caja y se cobra." },
-        { t: "Si fabricás algo por tanda, registralo en Producción para que el stock esté al día." },
-        { t: "Al cerrar, contá el efectivo y cerrá la caja.", d: "Si algo no coincide, el sistema te pide el motivo." },
+      { img: "panel-caja", alt: "Panel de Caja con sus tarjetas", pasos: [
+        { t: "Antes de abrir, abrí la caja y anotá con cuánto cambio arrancás.", d: "Está en Caja › Apertura y cierre.", marca: "Apertura y cierre" },
+      ] },
+      { img: "panel-config", alt: "Panel de Configuración", pasos: [
+        { t: "El cliente escanea el QR de su mesa y hace el pedido desde su celular.", d: "Los QR se imprimen una sola vez, en Configuración › Mesas y QR.", marca: "Mesas y QR" },
+      ] },
+      { img: "panel-caja", alt: "Panel de Caja con sus tarjetas", pasos: [
+        { t: "La caja acepta el pedido y pasa a la cocina.", d: "Está en Caja › Pedidos de mesas.", marca: "Pedidos de mesas" },
+        { t: "La cocina lo prepara y lo marca como listo.", d: "Está en Caja › Cocina. Los ingredientes se descuentan cuando se cobra.", marca: "Cocina" },
+        { t: "Cuando la mesa pide la cuenta, se envía a caja y se cobra.", d: "El cajero la cobra en Caja › Nueva venta.", marca: "Nueva venta" },
+      ] },
+      { img: "panel-inventario", alt: "Panel de Inventario", pasos: [
+        { t: "Si preparás algo por tanda, registralo para que el stock esté al día.", d: "Está en Inventario › Producción.", marca: "Producción" },
+      ] },
+      { img: "panel-caja", alt: "Panel de Caja con sus tarjetas", pasos: [
+        { t: "Al cerrar, contá el efectivo y cerrá la caja.", d: "Otra vez en Caja › Apertura y cierre. Si algo no coincide, el sistema te pide el motivo.", marca: "Apertura y cierre" },
       ] },
       { consejo: "Cerrá la caja todos los días. Así, si falta plata, sabés de qué día es y se encuentra rápido." },
     ],
@@ -155,6 +163,11 @@ export const GUIAS: Guia[] = [
       { img: "venta-buscar", alt: "Buscador de productos con resultados", pasos: [
         { t: "Pasá el lector por el código de barras, o escribí el nombre del producto.", marca: "Arroz" },
         { t: "Tocá el producto en la lista, o apretá Enter para agregar el primero.", marca: "Arroz 1 kg" },
+      ] },
+      { img: "venta-opciones", alt: "Ventana con las opciones y extras de un plato", rubro: "gastronomia", texto: "Si el plato tiene opciones o extras, se abre esta ventana antes de cargarlo.", pasos: [
+        { t: "Elegí lo que pidió el cliente.", d: "Los grupos con * son obligatorios.", marca: "Tradicional" },
+        { t: "Sumá los extras que pidió.", d: "Cada uno dice cuánto suma al precio.", marca: "Extra muzzarella" },
+        { t: "Tocá Agregar.", marca: "Agregar" },
       ] },
       { img: "venta-item", alt: "Venta con un producto cargado y el total", pasos: [
         { t: "El producto aparece en la lista.", d: "Con − y + cambiás la cantidad. Repetí con todos los productos.", marca: "ARROZ1K" },
@@ -363,10 +376,10 @@ export const GUIAS: Guia[] = [
         { t: "Si no se puede hacer, tocá Rechazar.", marca: "Rechazar" },
         { t: "En Cuentas abiertas ves lo que lleva cada mesa.", marca: "Cuentas abiertas" },
         { t: "Cuando la mesa pide la cuenta, tocá Enviar a caja.", marca: "Enviar a caja" },
+        { t: "Si el cliente no usa el QR, tocá Cargar pedido.", d: "Elegís la mesa, armás lo que te pidieron y va derecho a la cocina.", marca: "Cargar pedido" },
       ] },
       { img: "venta-porcobrar-mesa", alt: "Nueva venta con las mesas por cobrar", pasos: [
-        { t: "En Nueva venta, el cajero toca Mesas por cobrar.", d: "Elige la mesa y se carga sola.", marca: "Mesas por cobrar" },
-        { t: "Después cobra como en una venta común." },
+        { t: "En Nueva venta, el cajero toca Mesas por cobrar.", d: "Elige la mesa y se carga sola. Después cobra como en una venta común.", marca: "Mesas por cobrar" },
       ] },
       { img: "mesa-partes", alt: "Mesa con la cuenta separada en partes", texto: "El cliente puede dividir la cuenta desde su celular. A la caja llega cada parte por separado.", pasos: [
         { t: "Si la cuenta está dividida, tocá Cobrar en la parte de cada persona.", d: "También podés cobrar todo junto.", marca: "Laura" },
@@ -375,7 +388,6 @@ export const GUIAS: Guia[] = [
         { t: "Mirá el total: es solo lo de esa persona.", marca: "Total a cobrar" },
         { t: "Tocá Aceptar y cobrar.", d: "La cuenta se cierra sola cuando se paga la última parte.", marca: "Aceptar y cobrar" },
       ] },
-      { ojo: "Si el cliente no usa el QR, tocá Cargar pedido: elegís la mesa, armás lo que te pidieron y va derecho a la cocina." },
       { ojo: "Las ventas de mesa no comisionan." },
     ],
   },
@@ -406,29 +418,37 @@ export const GUIAS: Guia[] = [
       ] },
       { img: "receta-detalle", alt: "Receta de un plato con sus ingredientes", pasos: [
         { t: "En Ingredientes cargá lo que lleva el plato.", d: "Poné la cantidad que va al plato. Si hay desperdicio, agregá la merma.", marca: "Ingredientes" },
+        { t: "Elegí cómo baja el stock: al vender o por tanda.", d: "Al vender descuenta los ingredientes de cada plato. Por tanda es para lo que preparás de a muchos: mirá la guía «Fabricar por tanda».", marca: "Se descuenta al vender" },
         { t: "En Rendimiento poné cuántas porciones salen.", d: "Un flan entero, por ejemplo, son 8 porciones.", marca: "Rendimiento *" },
         { t: "Arriba ves al momento lo que cuesta cada porción, a cuánto la vendés y cuánto ganás.", marca: "COSTO POR PORCIÓN" },
         { t: "En Opciones cargás lo que el cliente elige, como el punto de la carne.", marca: "Opciones" },
       ] },
       { img: "recetas-extras", alt: "Lista de extras", pasos: [
         { t: "En Extras cargás lo que se suma a un plato con costo, como «Extra queso».", marca: "Nuevo extra" },
+        { t: "Tocá un extra para cambiarle el precio o el ingrediente.", marca: "Extra queso" },
       ] },
       { ojo: "Un plato sin receta no se puede vender: el sistema te avisa para que la cargues." },
     ],
   },
   {
-    id: "produccion", grupo: "Cocina y recetas", ruta: "/inventario/produccion", titulo: "Fabricar por tanda", resumen: "Las preparaciones que hacés por tanda, como la salsa de la casa.",
+    id: "produccion", grupo: "Cocina y recetas", ruta: "/inventario/produccion", titulo: "Fabricar por tanda", resumen: "Los platos que preparás de a muchos y vendés de ese stock.",
     bloques: [
       { img: "inventario-produccion", alt: "Pantalla de Producción", pasos: [
-        { t: "Tocá Fabricar.", marca: "Fabricar" },
+        { t: "Cada vez que hacés una tanda, tocá Fabricar.", marca: "Fabricar" },
+      ] },
+      { img: "fabricar-elegir", alt: "Ventana Fabricar con la lista de platos por tanda", pasos: [
+        { t: "Elegí el depósito de donde salen las materias primas.", marca: "Depósito *" },
+        { t: "Tocá el plato que vas a fabricar.", d: "Te dice cuánto hay y para cuánto alcanzan las materias primas.", marca: "Bolsa de maní 250 g" },
       ] },
       { img: "fabricar-datos", alt: "Ventana para fabricar con un producto elegido", pasos: [
-        { t: "Elegí qué fabricás.", d: "Aparecen las preparaciones que se fabrican por tanda: tocá la que vas a hacer.", marca: "Qué fabricás *" },
-        { t: "Elegí el depósito de donde salen las materias primas.", marca: "Depósito *" },
         { t: "Escribí cuánto vas a fabricar.", d: "Si no sabés, Usar el máximo pone todo lo que alcanza.", marca: "Vas a fabricar *" },
         { t: "En Salió de verdad cargá lo que salió.", d: "Si esperabas 40 y salieron 38, queda registrada la merma.", marca: "Salió de verdad" },
         { t: "Acá ves qué materias primas se van a usar y si alcanzan.", d: "Abajo está el costo.", marca: "Materias primas que se usan" },
-        { t: "Tocá el botón Fabricar, al final de la ventana.", d: "Bajan las materias primas y sube el stock de la preparación." },
+        { t: "Tocá Fabricar.", d: "Bajan las materias primas y sube el stock del plato.", marca: "Fabricar" },
+      ] },
+      { img: "receta-por-tanda", alt: "Receta de un plato con la opción Se fabrica por tanda elegida", texto: "¿Tu plato no aparece en la lista? Solo se fabrican los platos (Menú) con la receta marcada «Se fabrica por tanda». Se marca una sola vez, en Inventario › Recetas.", pasos: [
+        { t: "Abrí la receta del plato y elegí Se fabrica por tanda.", d: "El plato pasa a tener stock propio: al venderlo baja ese stock, no los ingredientes.", marca: "Se fabrica por tanda" },
+        { t: "Tocá Guardar receta.", d: "El stock arranca en 0 hasta que lo fabriques.", marca: "Guardar receta" },
       ] },
       { ojo: "Si no alcanzan las materias primas, no te deja fabricar: comprá primero." },
     ],
@@ -458,7 +478,12 @@ export const GUIAS: Guia[] = [
         { t: "Escribí el nombre como querés que aparezca en el ticket.", marca: "Nombre *" },
         { t: "El SKU es su código interno.", d: "Tocá Generar y listo.", marca: "SKU *" },
         { t: "Si trae código de barras, pasá el lector acá.", marca: "Código de barras (opcional)" },
-        { t: "Bajá hasta Precios y cargá el precio de venta.", d: "Va con IVA incluido. El IVA viene en 10 %: si es otro, cambialo al lado del precio. Después tocá Crear producto." },
+      ] },
+      { img: "producto-nuevo-precio", alt: "Precios y stock del nuevo producto", rubro: "gastronomia", pasos: [
+        { t: "Bajá hasta Precios y cargá el precio de venta.", d: "Va con IVA incluido.", marca: "Precio de venta" },
+        { t: "El IVA viene en 10 %: si es otro, cambialo acá.", marca: "IVA" },
+        { t: "Prendé En el menú QR si querés que los clientes lo pidan desde la mesa.", d: "Sale con su foto y su precio.", marca: "En el menú QR" },
+        { t: "Tocá Crear producto.", marca: "Crear producto" },
       ] },
       { img: "producto-nuevo", alt: "Formulario de nuevo producto", rubro: "comercio", pasos: [
         { t: "Escribí el nombre como querés que aparezca en el ticket.", marca: "Nombre *" },
