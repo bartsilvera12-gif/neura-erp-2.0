@@ -42,6 +42,8 @@ export type ProductoInventario = {
   estacion_id?: string | null;
   activo: boolean;
   imagen_url: string | null;
+  /** Descripción para el cliente (la usa el bot vendedor). Viene en el detalle, no en la lista. */
+  descripcion?: string | null;
   /** lista paginada de Inventario: unidades por depósito (solo los que tienen) */
   stock_depositos?: { d: string; c: number }[];
 };

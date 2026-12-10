@@ -56,6 +56,8 @@ const editar = z.object({
   /** receta 70: estación de cocina propia (null = la de su categoría) */
   estacion_id: z.string().uuid().nullish(),
   imagen_url: z.string().url().max(500).nullish(),
+  /** Descripción para el cliente (la usa el bot vendedor al recomendar). Vacía = null. */
+  descripcion: z.string().trim().max(1000).nullish().transform((v) => v || null),
   activo: z.boolean().optional(),
 });
 

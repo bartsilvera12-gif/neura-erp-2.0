@@ -122,14 +122,17 @@ export function ProductoForm({
   const [enMenu, setEnMenu] = useState<boolean | null>(producto ? (producto.en_menu_qr ?? null) : false);
   // Receta 70: estación de cocina propia ("" = la de su categoría). null = todavía no llegó del detalle.
   const [estacion, setEstacion] = useState<string | null>(producto ? (producto.estacion_id === undefined ? null : producto.estacion_id ?? "") : "");
+  // Descripción (la usa el bot vendedor). La lista tampoco la trae: null = todavía no llegó del
+  // detalle, y mientras tanto no se manda (si no, guardar el producto la borraría).
+  const [descripcion, setDescripcion] = useState<string | null>(producto ? (producto.descripcion === undefined ? null : producto.descripcion ?? "") : "");
   useEffect(() => {
-    if (!producto?.id || (producto.en_menu_qr !== undefined && producto.estacion_id !== undefined)) return;
+    if (!producto?.id || (producto.en_menu_qr !== undefined && producto.estacion_id !== undefined && producto.descripcion !== undefined)) return;
     let vivo = true;
-    apiFetch<{ en_menu_qr?: boolean; estacion_id?: string | null }>(`/api/productos/${producto.id}`)
-      .then((d) => { if (vivo) { setEnMenu(!!d.en_menu_qr); setEstacion(d.estacion_id ?? ""); } })
+    apiFetch<{ en_menu_qr?: boolean; estacion_id?: string | null; descripcion?: string | null }>(`/api/productos/${producto.id}`)
+      .then((d) => { if (vivo) { setEnMenu(!!d.en_menu_qr); setEstacion(d.estacion_id ?? ""); setDescripcion(d.descripcion ?? ""); } })
       .catch(() => {});
     return () => { vivo = false; };
-  }, [producto?.id, producto?.en_menu_qr, producto?.estacion_id]);
+  }, [producto?.id, producto?.en_menu_qr, producto?.estacion_id, producto?.descripcion]);
   const estaciones = useEstaciones();
   // Receta 75: con Recetas apagada no se elige el tipo (altas nuevas = reventa); un producto que ya
   // es Menú / Materia prima se sigue viendo y editando con su tipo. Con Mesas apagada: sin menú QR.
@@ -245,6 +248,7 @@ export function ProductoForm({
       controla_lotes: conLotes,
       es_vendible: esMP ? false : f.es_vendible,
       en_menu_qr: esMP ? false : enMenu ?? undefined,
+      ...(descripcion === null ? {} : { descripcion: descripcion.trim() || null }),
       estacion_id: esMP ? null : estacion === null ? undefined : estacion || null,
       imagen_url: imagenUrl ?? undefined,
     };
@@ -357,6 +361,12 @@ export function ProductoForm({
                 </div>
               </div>
             </div>
+            <label className="mt-3 block">
+              <span className={ET}>Descripción <span className="font-normal text-slate-400">(opcional)</span></span>
+              <textarea rows={3} maxLength={1000} value={descripcion ?? ""} disabled={descripcion === null}
+                onChange={(e) => setDescripcion(e.target.value)} className={`${INPUT} min-h-[76px] resize-y leading-snug`}
+                placeholder={descripcion === null ? "Cargando…" : "Cómo es el producto: aroma, uso, para quién… La usa el bot de WhatsApp al recomendar."} />
+            </label>
             <div className="mt-3">
               <span className={ET}>Código de barras <span className="font-normal text-slate-400">(opcional)</span></span>
               <div className="flex gap-2">
