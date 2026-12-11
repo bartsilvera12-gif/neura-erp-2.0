@@ -15,7 +15,7 @@ import { withTenant } from "@/lib/api/with-tenant";
 import { fail, ok } from "@/lib/api/responses";
 import { systemClient } from "@/lib/supabase/clients";
 import { urlBase } from "@/lib/usuarios/cuentas";
-import { CLAVES, enEntorno, listarCanales } from "@/modules/conversaciones/canales-server";
+import { CLAVES, OPCIONALES, enEntorno, listarCanales } from "@/modules/conversaciones/canales-server";
 import { urlPuenteValida } from "@/modules/conversaciones/conectores";
 
 export const dynamic = "force-dynamic";
@@ -72,7 +72,7 @@ export const POST = withTenant(async (ctx, req, b) => {
   // Claves: se mezclan con las que ya estaban; vacío = no cambiar. Meta: verify token propio si no hay.
   const { data: prev } = await db.from("chat_canal_secretos").select("config").eq("canal_id", id).maybeSingle();
   const config: Record<string, unknown> = { ...((prev as { config?: Record<string, unknown> } | null)?.config ?? {}) };
-  for (const k of CLAVES[b.proveedor]) if (claves[k]) config[k] = claves[k];
+  for (const k of [...CLAVES[b.proveedor], ...OPCIONALES[b.proveedor]]) if (claves[k]) config[k] = claves[k].trim();
   if (b.proveedor === "baileys" && !config.bridge_secret && !enEntorno("bridge_secret")) config.bridge_secret = randomBytes(24).toString("base64url");
   if (b.proveedor === "meta" && !config.verify_token && !enEntorno("verify_token")) config.verify_token = randomBytes(18).toString("base64url");
   const { error: errSec } = await db.from("chat_canal_secretos").upsert({ canal_id: id, empresa_id: ctx.empresaId, config, updated_at: new Date().toISOString() });

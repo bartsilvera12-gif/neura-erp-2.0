@@ -21,6 +21,8 @@ function TarjetaSorteo({ s }: { s: SorteoFila }) {
             : <span className="grid h-full place-items-center text-slate-300"><ImageOff className="h-7 w-7" aria-hidden /></span>}
           <span className="absolute left-3 top-3"><EstadoSorteoChip estado={s.estado} /></span>
           {s.stats.por_revisar ? <span className="absolute right-3 top-3"><Etiqueta tono="alerta">{s.stats.por_revisar} por revisar</Etiqueta></span> : null}
+          {s.estado === "activo" && s.fecha_sorteo && Date.parse(s.fecha_sorteo) <= Date.now()
+            ? <span className="absolute bottom-3 left-3"><Etiqueta tono="error">Ventas cerradas por fecha</Etiqueta></span> : null}
         </div>
         <div className="flex flex-1 flex-col gap-3 p-4">
           <div className="min-w-0">

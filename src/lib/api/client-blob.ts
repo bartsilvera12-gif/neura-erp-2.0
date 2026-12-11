@@ -78,3 +78,34 @@ export async function imprimirArchivo(path: string, nombrePorDefecto: string) {
   // No se saca enseguida: algunos navegadores cancelan la impresión si desaparece el iframe.
   setTimeout(() => { f.remove(); URL.revokeObjectURL(url); }, 120000);
 }
+
+/** Un archivo de la API como URL local (para un <img>); quien la pide la libera con URL.revokeObjectURL. */
+export async function urlDeArchivo(path: string): Promise<string> {
+  const res = await pedir(path);
+  return URL.createObjectURL(await res.blob());
+}
+
+/** Como descargarArchivo, pero con un POST (filtros largos que no entran en la URL). */
+export async function descargarArchivoPost(path: string, cuerpo: unknown, nombrePorDefecto: string) {
+  const { data } = await browserClient().auth.getSession();
+  const token = data.session?.access_token;
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(cuerpo),
+  });
+  if (!res.ok) {
+    const j = await res.json().catch(() => null) as { error?: { message?: string } | string } | null;
+    throw new Error((typeof j?.error === "string" ? j.error : j?.error?.message) || `Error ${res.status}`);
+  }
+  const cd = res.headers.get("content-disposition") ?? "";
+  const nombre = /filename="?([^";]+)"?/.exec(cd)?.[1] ?? nombrePorDefecto;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nombre;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 15000);
+}

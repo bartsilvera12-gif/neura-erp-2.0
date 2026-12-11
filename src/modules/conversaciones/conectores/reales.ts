@@ -8,7 +8,7 @@
 import { secretosDelCanal } from "@/lib/conversaciones/servidor";
 import { probarPuente } from "./baileys";
 import type { MediaEntrante } from "./normalizadores";
-import type { ConectorChat, DestinoChat, MediaSaliente, OpcionesEnvio, ResultadoEnvio } from "./tipos";
+import type { ConectorChat, DestinoChat, MediaSaliente, OpcionesEnvio, PlantillaSaliente, ResultadoEnvio } from "./tipos";
 
 export const GRAPH = `https://graph.facebook.com/${process.env.WHATSAPP_GRAPH_VERSION?.trim() || "v21.0"}`;
 const YCLOUD = "https://api.ycloud.com/v2";
@@ -58,14 +58,18 @@ function cuerpoMedia(m: MediaSaliente, link: string): Record<string, unknown> {
   return { type: tipo, [tipo]: parte };
 }
 
-function cuerpoPlantilla(p: { id: string; idioma: string; variables: string[] }) {
+function cuerpoPlantilla(p: PlantillaSaliente) {
+  const componentes: Record<string, unknown>[] = [];
+  if (p.encabezado?.link) {
+    const tipo = p.encabezado.tipo === "imagen" ? "image" : p.encabezado.tipo === "video" ? "video" : "document";
+    const media: Record<string, unknown> = { link: p.encabezado.link };
+    if (tipo === "document") media.filename = (p.encabezado.nombre || "archivo.pdf").slice(0, 240);
+    componentes.push({ type: "header", parameters: [{ type: tipo, [tipo]: media }] });
+  }
+  if (p.variables.length) componentes.push({ type: "body", parameters: p.variables.map((t) => ({ type: "text", text: t || "-" })) });
   return {
     type: "template",
-    template: {
-      name: p.id,
-      language: { code: p.idioma },
-      ...(p.variables.length ? { components: [{ type: "body", parameters: p.variables.map((t) => ({ type: "text", text: t })) }] } : {}),
-    },
+    template: { name: p.id, language: { code: p.idioma }, ...(componentes.length ? { components: componentes } : {}) },
   };
 }
 

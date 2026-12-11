@@ -6,7 +6,8 @@
  * El PIN y el link del punto de venta se muestran una sola vez.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Banknote, Check, Copy, KeyRound, Link2, Loader2, Pencil, Plus, Search, UserPlus } from "lucide-react";
+import { Banknote, Check, Copy, KeyRound, Link2, Loader2, Pencil, Plus, Search, Trophy, UserPlus } from "lucide-react";
+import Link from "next/link";
 import { apiFetch } from "@/lib/api/client-fetch";
 import { usePermiso } from "@/lib/sesion/ContextoUsuario";
 import { filtrar } from "@/lib/busqueda";
@@ -66,7 +67,12 @@ export default function VendedoresSorteoPage() {
         titulo="Vendedores"
         subtitulo="Cada vendedor tiene su link de referido, su punto de venta con PIN, su comisión y su cupo por sorteo."
         volver={{ href: "/sorteos/panel", label: "Sorteos" }}
-        acciones={admin ? <button type="button" className={`${BOTON_PRIMARIO} max-sm:w-full`} onClick={() => setEditando({ ...VACIO })}><UserPlus className="h-4 w-4" /> Nuevo vendedor</button> : null}
+        acciones={
+          <div className="flex gap-2 max-sm:w-full">
+            <Link href="/sorteos/vendedores/ranking" className={`${BOTON} max-sm:flex-1`}><Trophy className="h-4 w-4" /> Ranking</Link>
+            {admin ? <button type="button" className={`${BOTON_PRIMARIO} max-sm:flex-1`} onClick={() => setEditando({ ...VACIO })}><UserPlus className="h-4 w-4" /> Nuevo vendedor</button> : null}
+          </div>
+        }
       />
       {filas?.length ? (
         <div className="relative sm:w-72">

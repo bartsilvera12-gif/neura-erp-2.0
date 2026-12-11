@@ -16,6 +16,7 @@ import { systemClient } from "@/lib/supabase/clients";
 import { tenantSchema } from "@/lib/tenant/schema";
 import { conectorPara, type DestinoChat } from "@/modules/conversaciones/conectores";
 import { leerComprobante, type LecturaComprobante } from "@/lib/sorteos/lector-comprobante";
+import { enviarBoletaChat } from "@/lib/sorteos/boleta";
 
 // ── Tipos ────────────────────────────────────────────────────────────────────
 type Paso = "inicio" | "sorteo" | "cantidad" | "nombre" | "documento" | "ciudad" | "confirmar" | "pago" | "revision" | "humano";
@@ -154,6 +155,8 @@ async function sorteosALaVenta(empresaId: string): Promise<SorteoBot[]> {
     .select("id, nombre, slug, descripcion, precio, max_por_compra, reserva_minutos, fecha_sorteo, datos_pago, combos:sorteo_combos(cantidad, precio, etiqueta, orden, activo)")
     .eq("empresa_id", empresaId)
     .eq("estado", "activo")
+    // Receta 186: llegada la fecha del sorteo, las ventas cierran; el bot ya no lo ofrece.
+    .or(`fecha_sorteo.is.null,fecha_sorteo.gt.${new Date().toISOString()}`)
     .order("activado_at", { ascending: false })
     .limit(9);
   if (error) console.error("[sorteos/bot] sorteos", error.message);
@@ -183,7 +186,14 @@ async function enviar(conv: Conv, textos: string[]) {
     telefono: conv.contacto?.telefono ?? null,
     externoContacto: conv.contacto?.externo_id ?? null,
   };
-  for (const contenido of textos.filter((t) => t.trim())) {
+  for (let contenido of textos.filter((t) => t.trim())) {
+    // Compra confirmada: la boleta en imagen con el texto del ticket de pie. Si no sale, va el texto.
+    if (contenido.startsWith(BOLETA)) {
+      const corte = contenido.indexOf("\n");
+      const [ordenId, base] = contenido.slice(BOLETA.length, corte).split("|");
+      contenido = contenido.slice(corte + 1);
+      if (await enviarBoletaChat(conv, ordenId, base ?? "", contenido)) continue;
+    }
     const { data, error } = await db()
       .from("chat_mensajes")
       .insert({ empresa_id: conv.empresa_id, conversacion_id: conv.id, from_me: true, tipo: "texto", contenido, estado_entrega: "pendiente" })
@@ -206,6 +216,10 @@ async function enviar(conv: Conv, textos: string[]) {
     await db().from("chat_mensajes").update({ estado_entrega: estado, externo_id: externo, error: fallo }).eq("id", (data as { id: string }).id);
   }
 }
+
+/** Marca en la salida: en vez del texto, la boleta en imagen de esa compra con el texto de pie. */
+const BOLETA = "\u0000boleta:";
+const conBoleta = (ordenId: string, base: string, texto: string) => `${BOLETA}${ordenId}|${base}\n${texto}`;
 
 // ── Textos ───────────────────────────────────────────────────────────────────
 function opcionesDe(s: SorteoBot): { cantidad: number; precio: number; etiqueta: string | null }[] {
@@ -681,7 +695,7 @@ async function comprobante(e: EntranteBot, s: Sesion, conv: Conv, o: OrdenJson, 
   }
   const r = data as OrdenJson;
   if (r.resultado === "confirmada") {
-    salida.push(textoTicket(r, op.base, r.mensaje_ticket));
+    salida.push(conBoleta(r.id, op.base, textoTicket(r, op.base, r.mensaje_ticket)));
     reiniciar(s);
   } else if (r.resultado === "vencida") {
     await bucket.remove([path]).catch(() => {});
@@ -759,7 +773,7 @@ export async function avisarCompraWhatsApp(empresaId: string, ordenId: string, b
     const salida: string[] = [];
     if (o.estado === "confirmada") {
       const { data: sor } = await db().from("sorteos").select("mensaje_ticket").eq("id", o.sorteo_id).maybeSingle();
-      salida.push(textoTicket(o, base, (sor as { mensaje_ticket: string | null } | null)?.mensaje_ticket));
+      salida.push(conBoleta(o.id, base, textoTicket(o, base, (sor as { mensaje_ticket: string | null } | null)?.mensaje_ticket)));
     } else if (o.estado === "rechazada" || o.estado === "anulada") {
       salida.push(`No pudimos confirmar el pago de tu compra N° ${o.numero}${o.motivo ? `: ${o.motivo}` : ""}.`, AYUDA);
     } else return;

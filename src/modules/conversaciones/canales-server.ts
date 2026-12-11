@@ -14,6 +14,13 @@ export const CLAVES: Record<ProveedorReal, string[]> = {
   baileys: ["bridge_url", "bridge_secret"],
 };
 
+/**
+ * Datos opcionales del canal (no hacen falta para chatear): los usan las Plantillas y Campañas de
+ * Sorteos (receta 188). waba_id = cuenta de WhatsApp Business; app_id = app de Meta (subir el
+ * encabezado con foto, video o PDF al crear una plantilla).
+ */
+export const OPCIONALES: Record<ProveedorReal, string[]> = { ycloud: ["waba_id"], meta: ["waba_id", "app_id"], baileys: [] };
+
 /** Las claves que el entorno ya resuelve para toda la app (el canal no las necesita). */
 export const DEL_ENTORNO: Record<string, string> = {
   webhook_secret: "YCLOUD_WEBHOOK_SECRET", app_secret: "META_APP_SECRET", verify_token: "META_VERIFY_TOKEN", bridge_secret: "BAILEYS_BRIDGE_SECRET",
@@ -41,7 +48,7 @@ export async function listarCanales(empresaId: string, base: string) {
   const conf = new Map(((sec ?? []) as { canal_id: string; config: Record<string, unknown> }[]).map((s) => [s.canal_id, s.config ?? {}]));
   return filas.map((f) => {
     const c = conf.get(f.id) ?? {};
-    const lista = CLAVES[f.proveedor as ProveedorReal] ?? [];
+    const lista = [...(CLAVES[f.proveedor as ProveedorReal] ?? []), ...(OPCIONALES[f.proveedor as ProveedorReal] ?? [])];
     const texto = (k: string) => (typeof c[k] === "string" && c[k] ? String(c[k]) : null);
     return {
       ...f,

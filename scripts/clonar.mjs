@@ -29,6 +29,9 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MODULOS } from "./modulos.mjs";
+
+/** Módulos que un cliente del rubro Sorteos no usa (se pueden prender después en cliente.config.ts). */
+const SIN_EN_SORTEOS = ["caja", "cobranzas", "conciliacion", "pagos"];
 import { errorRemoto, psqlRemoto } from "./remoto.mjs";
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -155,7 +158,9 @@ async function clonar(d, enviar) {
   });
 
   await paso("personalizar", async () => {
-    const args = ["--cliente", d.nombre.trim(), "--schema", d.schema, "--dominio", d.dominio, "--color", d.color, "--modulos", MODULOS.join(",")];
+    // Rubro Sorteos: sin Caja ni Finanzas (no los usan); el Inicio pasa a ser el de los sorteos.
+    const modulos = d.rubro === "sorteos" ? MODULOS.filter((m) => !SIN_EN_SORTEOS.includes(m)) : MODULOS;
+    const args = ["--cliente", d.nombre.trim(), "--schema", d.schema, "--dominio", d.dominio, "--color", d.color, "--modulos", modulos.join(",")];
     if (d.logo) {
       const ext = { "image/webp": ".webp", "image/png": ".png", "image/svg+xml": ".svg", "image/jpeg": ".jpg" }[d.logo.data.slice(5, d.logo.data.indexOf(";"))];
       const tmp = join(mkdtempSync(join(tmpdir(), "clonar-")), `logo${ext}`);

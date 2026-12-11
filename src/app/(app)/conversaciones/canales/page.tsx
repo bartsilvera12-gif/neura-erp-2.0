@@ -23,7 +23,7 @@ type Canal = {
 };
 
 const NOMBRE_PROVEEDOR: Record<string, string> = { ycloud: "YCloud", meta: "Meta (API oficial)", baileys: "WhatsApp por QR", simulador: "Prueba (simulador)" };
-const CAMPOS: Record<Proveedor, { clave: string; label: string; ayuda: string; visible?: boolean }[]> = {
+const CAMPOS: Record<Proveedor, { clave: string; label: string; ayuda: string; visible?: boolean; texto?: boolean }[]> = {
   baileys: [
     { clave: "bridge_url", label: "URL del puente", ayuda: "La dirección del puente de este número, ej. https://baileys-cliente.neura.com.py.", visible: true },
     { clave: "bridge_secret", label: "Secreto del puente", ayuda: "Opcional: si lo dejás vacío se genera uno, y después lo copiás al puente." },
@@ -31,10 +31,13 @@ const CAMPOS: Record<Proveedor, { clave: string; label: string; ayuda: string; v
   ycloud: [
     { clave: "api_key", label: "API key", ayuda: "YCloud › Developers › API Keys." },
     { clave: "webhook_secret", label: "Secreto del webhook", ayuda: "Lo da YCloud al crear el webhook (Developers › Webhooks)." },
+    { clave: "waba_id", label: "ID de la cuenta de WhatsApp Business (opcional)", ayuda: "Para Plantillas y Campañas: YCloud › WhatsApp › Accounts (WABA ID).", visible: true, texto: true },
   ],
   meta: [
     { clave: "access_token", label: "Token de acceso permanente", ayuda: "Del usuario del sistema en Meta Business, con permiso whatsapp_business_messaging." },
     { clave: "app_secret", label: "Clave secreta de la app", ayuda: "Meta for Developers › tu app › Configuración › Básica." },
+    { clave: "waba_id", label: "ID de la cuenta de WhatsApp Business (opcional)", ayuda: "Para Plantillas y Campañas: Meta › WhatsApp › Configuración de la API (WhatsApp Business Account ID).", visible: true, texto: true },
+    { clave: "app_id", label: "ID de la app de Meta (opcional)", ayuda: "Para crear plantillas con foto, video o PDF en el encabezado: Meta for Developers › tu app (App ID).", visible: true, texto: true },
   ],
 };
 const hace = (iso: string | null) => {
@@ -112,8 +115,9 @@ function FormCanal({ canal, onClose, onListo }: { canal: Canal | null; onClose: 
             const estado = canal?.claves?.[c.clave];
             return (
               <Campo key={c.clave} className="sm:col-span-2" label={c.label} ayuda={estado === "canal" ? (c.visible ? "Guardada. Dejalo vacío para no cambiarla." : "Guardado. Dejalo vacío para no cambiarlo.") : estado === "entorno" ? "La pone el servidor para toda la app." : c.ayuda}>
-                <input className={INPUT} name={`canal-${c.clave}`} type={c.visible ? "url" : "password"} autoComplete={c.visible ? "off" : "new-password"} value={claves[c.clave] ?? ""}
-                  placeholder={c.visible ? (canal?.puente?.url ?? "https://") : estado === "canal" ? "••••••••" : ""}
+                <input className={INPUT} name={`canal-${c.clave}`} type={c.texto ? "text" : c.visible ? "url" : "password"} autoComplete={c.visible ? "off" : "new-password"} value={claves[c.clave] ?? ""}
+                  inputMode={c.texto ? "numeric" : undefined}
+                  placeholder={c.texto ? (estado === "canal" ? "Guardado" : "Solo números") : c.visible ? (canal?.puente?.url ?? "https://") : estado === "canal" ? "••••••••" : ""}
                   onChange={(e) => setClaves((x) => ({ ...x, [c.clave]: e.target.value }))} />
               </Campo>
             );

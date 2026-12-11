@@ -43,9 +43,10 @@ ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
 # curl: lo usa el healthcheck de Coolify DENTRO del contenedor. ca-certificates: sin eso
-# `curl https://` falla (error 77) en las tareas programadas.
+# `curl https://` falla (error 77) en las tareas programadas. fontconfig + DejaVu: el texto de las
+# imágenes que arma el servidor con sharp (boleta de sorteos); sin fuentes el texto no sale.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl ca-certificates \
+    && apt-get install -y --no-install-recommends curl ca-certificates fontconfig fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --system --gid 1001 nodejs \

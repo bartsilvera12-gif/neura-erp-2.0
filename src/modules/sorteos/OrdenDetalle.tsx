@@ -5,8 +5,9 @@
  * que permite su estado y el perfil: confirmar / rechazar (sorteos_revisar) y anular (sorteos_administrar).
  */
 import { useEffect, useState } from "react";
-import { CheckCircle2, ExternalLink, Loader2, XCircle } from "lucide-react";
+import { CheckCircle2, Download, ExternalLink, Loader2, Ticket, XCircle } from "lucide-react";
 import { apiFetch } from "@/lib/api/client-fetch";
+import { descargarArchivo, urlDeArchivo } from "@/lib/api/client-blob";
 import { usePermiso } from "@/lib/sesion/ContextoUsuario";
 import { Modal } from "@/components/Modal";
 import type { Orden } from "@/modules/sorteos/tipos";
@@ -20,6 +21,37 @@ function Dato({ label, children }: { label: string; children: React.ReactNode })
     <div className="min-w-0">
       <dt className="text-[11px] text-slate-500">{label}</dt>
       <dd className="m-0 text-sm text-slate-800 [overflow-wrap:anywhere]">{children}</dd>
+    </div>
+  );
+}
+
+/** La boleta en imagen que recibe el comprador por WhatsApp (receta 185): vista chica y descarga. */
+function Boleta({ id, numero }: { id: string; numero: number }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [falla, setFalla] = useState(false);
+  const [bajando, setBajando] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    let creada: string | null = null;
+    urlDeArchivo(`/api/sorteos/ordenes/${id}/boleta`)
+      .then((u) => { creada = u; if (vivo) setUrl(u); else URL.revokeObjectURL(u); })
+      .catch(() => { if (vivo) setFalla(true); });
+    return () => { vivo = false; if (creada) URL.revokeObjectURL(creada); };
+  }, [id]);
+  if (falla) return null;
+  return (
+    <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-gradient-to-br from-[var(--brand-50,#eef7f7)] to-white p-3">
+      <a href={url ?? undefined} target="_blank" rel="noopener noreferrer" className="block w-24 shrink-0 overflow-hidden rounded-xl border border-white shadow-md ring-1 ring-slate-200" aria-label="Ver la boleta grande">
+        {url ? <img src={url} alt={`Boleta de la compra ${numero}`} className="aspect-[4/5] w-full object-cover" /> : <span className="block aspect-[4/5] w-full animate-pulse bg-slate-100" />}
+      </a>
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-900"><Ticket className="h-4 w-4 text-[var(--brand)]" /> Boleta</p>
+        <p className="mt-0.5 text-xs text-slate-500">La imagen que le llega al comprador por WhatsApp al confirmarse.</p>
+        <button type="button" className={`${BOTON} mt-2`} disabled={!url || bajando}
+          onClick={async () => { setBajando(true); try { await descargarArchivo(`/api/sorteos/ordenes/${id}/boleta?descargar=1`, `boleta-${numero}.jpg`); } finally { setBajando(false); } }}>
+          {bajando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Descargar
+        </button>
+      </div>
     </div>
   );
 }
@@ -106,6 +138,7 @@ export function OrdenDetalle({ id, onClose, onCambio }: { id: string; onClose: (
             {o.vence_at && o.estado === "pendiente_pago" ? <Dato label="Reserva hasta">{fechaHoraPY(o.vence_at)}</Dato> : null}
           </dl>
 
+          {o.estado === "confirmada" ? <Boleta id={o.id} numero={o.numero} /> : null}
           {o.motivo ? <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800"><b>Motivo:</b> {o.motivo}</p> : null}
           <LecturaComprobante c={o.comprobante} />
 

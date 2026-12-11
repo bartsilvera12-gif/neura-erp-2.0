@@ -28,13 +28,23 @@ export type MediaSaliente = {
   notaDeVoz?: boolean;
 };
 
+/** Plantilla de Meta: nombre, idioma, el texto de cada {{n}} del cuerpo y, si lleva, el encabezado. */
+export type PlantillaSaliente = {
+  id: string;
+  idioma: string;
+  variables: string[];
+  texto: string;
+  /** Encabezado con foto, video o PDF (Campañas, receta 188): el proveedor lo baja de `link`. */
+  encabezado?: { tipo: "imagen" | "video" | "documento"; link: string; nombre?: string | null } | null;
+};
+
 export type OpcionesEnvio = { respondeAExterno?: string | null };
 
 export interface ConectorChat {
   readonly proveedor: Proveedor;
   enviarTexto(d: DestinoChat, texto: string, o?: OpcionesEnvio): Promise<ResultadoEnvio>;
   enviarMedia(d: DestinoChat, media: MediaSaliente, o?: OpcionesEnvio): Promise<ResultadoEnvio>;
-  enviarPlantilla(d: DestinoChat, plantilla: { id: string; idioma: string; variables: string[]; texto: string }): Promise<ResultadoEnvio>;
+  enviarPlantilla(d: DestinoChat, plantilla: PlantillaSaliente): Promise<ResultadoEnvio>;
   /** Avisa al proveedor que se leyó un mensaje entrante (doble tilde azul del lado del cliente). */
   marcarLeido(d: DestinoChat, externoMensajeId: string): Promise<void>;
   /** "Escribiendo…" en el chat del cliente (opcional: hoy solo por QR). Nunca tira. */

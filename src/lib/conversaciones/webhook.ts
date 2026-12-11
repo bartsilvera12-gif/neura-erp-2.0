@@ -7,6 +7,7 @@
  *      bot de Sorteos; y los estados de entrega de lo que mandamos.
  * Sin secreto (ni del canal ni del entorno) el webhook queda CERRADO: nadie puede llenar la cola.
  */
+import { anotarEstadoCampana } from "@/lib/sorteos/campanas-envio";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { systemClient } from "@/lib/supabase/clients";
 import {
@@ -183,6 +184,20 @@ export async function procesarEvento(eventoId: number, proveedor: ProveedorWebho
         fecha: e.fecha && Date.parse(e.fecha) < Date.now() ? e.fecha : null,
       });
       await anotarCanal(canal.id, errorMedia);
+      // Entró desde un anuncio de Meta (Click-to-WhatsApp): se anota para Ventas por pauta (receta 185).
+      // Nunca corta el procesamiento del mensaje.
+      if (!r.duplicado && e.anuncio?.id && e.telefono) {
+        const { error } = await systemClient().rpc("chat_anuncio_registrar", {
+          p_empresa: canal.empresa_id, p_conversacion: r.conversacion_id, p_telefono: e.telefono,
+          p_anuncio: e.anuncio.id, p_titulo: e.anuncio.titulo ?? null,
+        });
+        if (error && !/does not exist|schema cache/i.test(error.message)) console.error("[chat/webhook] anuncio", error.message);
+      }
+      // Respondió una campaña de las últimas 72 h (receta 188): se anota para el seguimiento.
+      if (!r.duplicado && e.telefono) {
+        const { error } = await systemClient().rpc("campana_registrar_respuesta", { p_empresa: canal.empresa_id, p_telefono: e.telefono });
+        if (error && !/does not exist|schema cache/i.test(error.message)) console.error("[chat/webhook] campaña", error.message);
+      }
       // Rubro Sorteos: el bot de venta contesta si está prendido; si no atiende, el bot vendedor
       // (receta 172), si está prendido. Ninguno rompe el procesamiento.
       if (!r.duplicado) {
@@ -215,6 +230,8 @@ export async function procesarEvento(eventoId: number, proveedor: ProveedorWebho
         .eq("externo_id", s.externo_id)
         .eq("from_me", true)
         .in("estado_entrega", ANTES[s.estado] ?? []);
+      // Mensajes de campañas (receta 188): no están en el chat, tienen su propia tabla.
+      await anotarEstadoCampana(s.externo_id, s.estado, s.error).catch(() => {});
     }
     await marcarEventoChat(eventoId, "procesado");
   } catch (e) {
