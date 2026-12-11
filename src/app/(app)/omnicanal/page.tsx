@@ -19,7 +19,7 @@ const TARJETAS: TarjetaPanel[] = [
     acceso: "/api/conversaciones/monitoreo/acceso",
   },
   { href: "/conversaciones/historial", titulo: "Historial omnicanal", imagen: "/omnicanal/historial-archivo-dueno.webp", color: "28 40% 23%", posicion: "50% 40%" },
-  { href: "/conversaciones/canales", titulo: "Canales de WhatsApp", imagen: "/soporte/configuracion-engranajes.webp", color: "150 40% 20%", posicion: "50% 50%" },
+  { href: "/conversaciones/canales", titulo: "Canales de WhatsApp", imagen: "/finanzas/pagos-proveedores-celular-laptop.webp", color: "150 40% 20%", posicion: "40% 40%" },
   { href: "/conversaciones/analisis", titulo: "Análisis de conversaciones", imagen: "/omnicanal/historial-archivo-dueno.webp", color: "200 45% 22%", posicion: "45% 40%" },
   { href: "/conversaciones/bot-vendedor", titulo: "Bot vendedor", imagen: "/omnicanal/conversaciones-chat-dueno.webp", color: "262 35% 26%", posicion: "35% 45%" },
 ];
