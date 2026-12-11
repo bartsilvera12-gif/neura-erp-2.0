@@ -157,3 +157,7 @@ grant execute on function :"schema".pedido_whatsapp_comprobante(uuid, uuid, text
 commit;
 
 notify pgrst, 'reload schema';
+
+-- Ayudantes internos: solo los usa pedido_whatsapp_comprobante (security definer).
+revoke all on function :"schema".pw_digitos(text) from public, anon, authenticated;
+revoke all on function :"schema".pw_plano(text) from public, anon, authenticated;
