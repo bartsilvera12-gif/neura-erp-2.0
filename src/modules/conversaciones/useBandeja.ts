@@ -193,7 +193,10 @@ export function useBandeja({ empresaId, yo, filtros }: { empresaId: string | nul
       refrescarContadores();
       const presente = filasRef.current.some((f) => f.id === id);
       const f = filtrosRef.current;
-      const aprox = { estado: (p.estado as FilaBandeja["estado"]) ?? "abierta", asignado_id: (p.asignado_id as string | null) ?? null };
+      const aprox = {
+        estado: (p.estado as FilaBandeja["estado"]) ?? "abierta", asignado_id: (p.asignado_id as string | null) ?? null,
+        bot_atiende: typeof p.bot_atiende === "boolean" ? p.bot_atiende : undefined,
+      };
       // Descarte sin red: no entra a la vista (vista y asesor se saben por el aviso; canal y cola no).
       const entraAprox = filaEnVista({ ...aprox, canal_id: "" }, f.vista, yo ?? "", { canal: "", asesor: f.asesor });
       if (id === selIdRef.current) {

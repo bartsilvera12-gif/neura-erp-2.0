@@ -25,7 +25,7 @@ export const idConversacion = (req: { url: string }) => idDeRuta(req, "conversac
 // ── Fila de la lista (una sola conversación) ─────────────────────────────────
 const COLS_RESUMEN =
   "id, estado, asignado_id, canal_id, prioridad, ultimo_mensaje_at, ultimo_preview, ultimo_from_me, ultimo_tipo, no_leidos, " +
-  "ventana_expira_at, sla_vence_at, primera_respuesta_at, etiquetas, contacto_id, cola_id, " +
+  "ventana_expira_at, sla_vence_at, primera_respuesta_at, etiquetas, contacto_id, cola_id, bot_atiende, " +
   "contacto:chat_contactos!contacto_id(nombre, telefono, avatar_url, cliente_id, prospecto_id), " +
   "canal:chat_canales!canal_id(tipo, nombre), asignado:usuarios!asignado_id(nombre), cola:chat_colas!cola_id(nombre)";
 
@@ -61,6 +61,7 @@ export async function leerResumen(db: TenantDb, id: string): Promise<FilaBandeja
     sla_vence_at: (r.sla_vence_at as string | null) ?? null,
     primera_respuesta_at: (r.primera_respuesta_at as string | null) ?? null,
     etiquetas: (r.etiquetas as string[] | null) ?? [],
+    bot_atiende: !!r.bot_atiende,
     contacto_id: String(r.contacto_id),
     contacto_nombre: r.contacto?.nombre ?? null,
     contacto_telefono: r.contacto?.telefono ?? null,

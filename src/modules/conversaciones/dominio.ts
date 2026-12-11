@@ -5,14 +5,14 @@
  */
 import { TZ_PY } from "@/lib/fecha/paraguay";
 
-export type Vista = "mias" | "sin_asignar" | "todas" | "cerradas";
+export type Vista = "mias" | "sin_asignar" | "todas" | "cerradas" | "bot";
 export const VISTAS: { id: Vista; label: string }[] = [
   { id: "mias", label: "Mías" },
   { id: "sin_asignar", label: "Sin asignar" },
   { id: "todas", label: "Todas" },
   { id: "cerradas", label: "Cerradas" },
 ];
-export const esVista = (v: unknown): v is Vista => v === "mias" || v === "sin_asignar" || v === "todas" || v === "cerradas";
+export const esVista = (v: unknown): v is Vista => v === "mias" || v === "sin_asignar" || v === "todas" || v === "cerradas" || v === "bot";
 
 export type EstadoConversacion = "abierta" | "pendiente" | "cerrada";
 
@@ -45,12 +45,14 @@ export type FilaBandeja = {
   avatar_url: string | null;
   cliente_id: string | null;
   prospecto_id: string | null;
+  /** Receta 190: la conversación la lleva el bot (vista "Bot"); un asesor que escribe o la toma la suelta. */
+  bot_atiende?: boolean;
   /** Con búsqueda: fragmento del mensaje anterior que coincidió (si no fue el último). */
   coincidencia?: string | null;
 };
 
-export type Contadores = { mias: number; mias_no_leidas: number; sin_asignar: number; abiertas: number };
-export const CONTADORES_VACIOS: Contadores = { mias: 0, mias_no_leidas: 0, sin_asignar: 0, abiertas: 0 };
+export type Contadores = { mias: number; mias_no_leidas: number; sin_asignar: number; abiertas: number; bot?: number; bot_no_leidas?: number };
+export const CONTADORES_VACIOS: Contadores = { mias: 0, mias_no_leidas: 0, sin_asignar: 0, abiertas: 0, bot: 0, bot_no_leidas: 0 };
 
 /** Sin búsqueda: keyset (at, id). Con búsqueda (orden por relevancia): `offset`. */
 export type Cursor = { at: string; id: string; offset?: number };
@@ -250,12 +252,16 @@ export function compararFilas(a: FilaBandeja, b: FilaBandeja): number {
 
 /** ¿La fila entra en la vista/filtros actuales? (para el parche en vivo de la lista). */
 export function filaEnVista(
-  f: Pick<FilaBandeja, "estado" | "asignado_id" | "canal_id" | "cola_id">,
+  f: Pick<FilaBandeja, "estado" | "asignado_id" | "canal_id" | "cola_id" | "bot_atiende">,
   vista: Vista,
   yo: string,
   filtros: { canal: string; asesor: string; cola?: string },
 ): boolean {
   const abierta = f.estado !== "cerrada";
+  // Sin el dato (aviso en vivo aproximado) no se descarta por bot: se decide con la fila completa.
+  const bot = f.bot_atiende;
+  if (vista === "bot") return abierta && bot !== false && (!filtros.canal || f.canal_id === filtros.canal || !f.canal_id);
+  if (vista !== "cerradas" && bot === true) return false;
   const okVista =
     vista === "mias" ? abierta && f.asignado_id === yo
     : vista === "sin_asignar" ? abierta && !f.asignado_id

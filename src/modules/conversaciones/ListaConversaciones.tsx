@@ -5,7 +5,7 @@
  * con IntersectionObserver (el centinela del final pide la página siguiente sola; el botón
  * queda por si el observer no dispara).
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { FilaBandeja } from "@/modules/conversaciones/dominio";
 import { TarjetaConversacion } from "@/modules/conversaciones/TarjetaConversacion";
 import { Girando } from "@/modules/conversaciones/ui";
@@ -21,6 +21,7 @@ export function ListaConversaciones({
   busqueda,
   onAbrir,
   onCargarMas,
+  vacio,
 }: {
   filas: FilaBandeja[];
   seleccionadaId: string | null;
@@ -33,6 +34,8 @@ export function ListaConversaciones({
   busqueda?: string;
   onAbrir: (id: string) => void;
   onCargarMas: () => void;
+  /** Texto cuando la vista no tiene chats (sin búsqueda). */
+  vacio?: ReactNode;
 }) {
   const centinela = useRef<HTMLDivElement>(null);
   const pedir = useRef(onCargarMas);
@@ -63,7 +66,7 @@ export function ListaConversaciones({
     );
   }
   if (!filas.length) {
-    return <div className="p-4 text-center text-xs text-slate-500">{hayBusqueda ? "Ningún chat coincide con la búsqueda" : "No hay conversaciones acá"}</div>;
+    return <div className="p-4 text-center text-xs text-slate-500">{hayBusqueda ? "Ningún chat coincide con la búsqueda" : (vacio ?? "No hay conversaciones acá")}</div>;
   }
   return (
     <>

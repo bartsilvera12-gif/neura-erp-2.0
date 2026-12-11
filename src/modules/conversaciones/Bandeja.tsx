@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
-import { CheckCircle2, FlaskConical, MessagesSquare, MoreHorizontal, Zap } from "lucide-react";
+import { Bot, CheckCircle2, FlaskConical, Headset, MessagesSquare, MoreHorizontal, Zap } from "lucide-react";
 import { BarraFiltros } from "@/components/EncabezadoPagina";
 import { MenuAcciones } from "@/components/MenuAcciones";
 import { Select } from "@/components/Select";
@@ -52,6 +52,12 @@ export function Bandeja() {
   const [opciones, setOpciones] = useState<OpcionesBandeja | null>(null);
   const [errorOpciones, setErrorOpciones] = useState<string | null>(null);
   const [vista, setVista] = useState<Vista>("mias");
+  // Al volver de "Bot" a los asesores, la pestaña que estaba.
+  const vistaAsesor = useRef<Vista>("mias");
+  useEffect(() => {
+    if (vista !== "bot") vistaAsesor.current = vista;
+  }, [vista]);
+  const conBot = vista === "bot";
   const [texto, setTexto] = useState("");
   const [q, setQ] = useState("");
   const [canal, setCanal] = useState("");
@@ -170,6 +176,8 @@ export function Bandeja() {
   const yoNombre = useMemo(() => opciones?.equipo.find((u) => u.id === opciones.yo)?.nombre ?? me?.email ?? "Vos", [opciones, me]);
   const variasColas = (opciones?.colas?.length ?? 0) > 1;
   const hayFiltros = !!opciones && (opciones.canales.length > 1 || variasColas || vista === "todas" || vista === "cerradas");
+  const nBot = b.contadores.bot ?? 0;
+  const nAsesores = b.contadores.abiertas;
   const contador = (v: Vista) =>
     v === "mias" ? b.contadores.mias : v === "sin_asignar" ? b.contadores.sin_asignar : v === "todas" ? b.contadores.abiertas : null;
 
@@ -184,6 +192,34 @@ export function Bandeja() {
       {/* Barra superior: pestañas, búsqueda y filtros (en celular: pestañas con scroll,
           búsqueda a lo ancho y canal/asesor en "Filtros"; el estado y el resto a la derecha). */}
       <div className="flex min-w-0 shrink-0 flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
+        {/* Quién atiende: los asesores (con sus pestañas) o el bot. */}
+        <div role="tablist" aria-label="Quién atiende" className="flex shrink-0 rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+          {([
+            { id: "asesores", label: "Asesores", icono: Headset, n: nAsesores, activo: !conBot, alerta: b.contadores.mias_no_leidas > 0,
+              onClick: () => setVista(vistaAsesor.current),
+              clase: "bg-[var(--brand)] text-white shadow" },
+            { id: "bot", label: "Bot", icono: Bot, n: nBot, activo: conBot, alerta: (b.contadores.bot_no_leidas ?? 0) > 0,
+              onClick: () => setVista("bot"),
+              clase: "bg-gradient-to-r from-violet-600 to-fuchsia-500 text-white shadow" },
+          ] as const).map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              role="tab"
+              aria-selected={s.activo}
+              onClick={s.onClick}
+              className={`relative inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-all max-md:min-h-10 ${
+                s.activo ? s.clase : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+              }`}
+            >
+              <s.icono className="h-3.5 w-3.5" aria-hidden />
+              {s.label}
+              <span className={`rounded-full px-1.5 text-[10px] font-bold tabular-nums ${s.activo ? "bg-white/25 text-white" : "bg-slate-100 text-slate-500"}`}>{s.n}</span>
+              {s.alerta && !s.activo ? <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[var(--brand-400)]" aria-label="Con no leídos" /> : null}
+            </button>
+          ))}
+        </div>
+        {conBot ? null : (
         <ScrollHorizontal
           role="tablist"
           ariaLabel="Vistas de la bandeja"
@@ -210,6 +246,7 @@ export function Bandeja() {
             );
           })}
         </ScrollHorizontal>
+        )}
         <BarraFiltros
           plano
           className="min-w-0 md:min-w-[18rem] md:flex-1"
@@ -319,7 +356,13 @@ export function Bandeja() {
         {/* Lista (en celular queda montada debajo del chat: al volver conserva el scroll) */}
         <div className="flex min-h-0 w-full shrink-0 flex-col border-slate-200 bg-slate-50/80 md:w-[280px] md:border-r lg:w-[320px] xl:w-[350px]">
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-3 py-1.5">
-            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Chats</span>
+            {conBot ? (
+              <span className="min-w-0 truncate text-[10px] font-semibold uppercase tracking-wide text-violet-600" title="Chats que el bot responde solo. Entrá y tocá Tomar chat para atender vos.">
+                Los responde el bot
+              </span>
+            ) : (
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Chats</span>
+            )}
             <span
               className={`inline-flex items-center gap-1 text-[10px] font-medium ${b.suscripto ? "text-emerald-600" : "text-amber-600"}`}
               title={b.suscripto ? "Recibiendo cambios en vivo" : "Sin conexión en vivo: se actualiza cada 30 s"}
@@ -340,6 +383,15 @@ export function Bandeja() {
               busqueda={q}
               onAbrir={abrir}
               onCargarMas={() => void b.cargarMas()}
+              vacio={
+                conBot ? (
+                  <span className="flex flex-col items-center gap-2 py-6">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-violet-100 text-violet-600"><Bot className="h-5 w-5" aria-hidden /></span>
+                    <span className="font-semibold text-slate-600">El bot no está atendiendo ningún chat</span>
+                    <span className="max-w-[16rem] text-slate-400">Cuando el bot conteste un mensaje, el chat aparece acá hasta que un asesor lo tome.</span>
+                  </span>
+                ) : undefined
+              }
             />
           </div>
         </div>

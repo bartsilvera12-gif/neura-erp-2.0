@@ -334,7 +334,14 @@ const mensajeBase = (m: string | undefined) => {
 /** Atiende un mensaje entrante. Nunca tira: un error del bot no puede romper el webhook. */
 export async function botSorteos(e: EntranteBot, opciones: OpcionesBot): Promise<{ respondio: boolean }> {
   try {
-    return await atender(e, opciones);
+    const r = await atender(e, opciones);
+    // Receta 190: el chat pasa a la vista "Bot" mientras el bot lo lleva; si el cliente pidió un
+    // asesor (paso "humano") vuelve a las de los asesores.
+    if (r.respondio) {
+      const { data: ses } = await db().from("sorteo_bot_sesiones").select("paso").eq("conversacion_id", e.conversacion_id).maybeSingle();
+      await db().from("chat_conversaciones").update({ bot_atiende: (ses as { paso?: string } | null)?.paso !== "humano" }).eq("id", e.conversacion_id);
+    }
+    return r;
   } catch (err) {
     console.error("[sorteos/bot]", (err as Error).message);
     return { respondio: false };

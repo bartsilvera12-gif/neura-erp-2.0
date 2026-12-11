@@ -210,10 +210,12 @@ export async function procesarEvento(eventoId: number, proveedor: ProveedorWebho
           { base },
         );
         if (!sorteos.respondio) {
-          await botVendedor({
+          const vendedor = await botVendedor({
             conversacion_id: r.conversacion_id, mensaje_id: r.mensaje_id, tipo, contenido: e.contenido ?? null,
             media_path: media?.path ?? null, media_mime: media?.mime ?? null, media_pendiente: !!e.media_pendiente && !media,
           });
+          // Receta 190: lo atiende el bot vendedor → vista "Bot".
+          if (vendedor.respondio) await systemClient().from("chat_conversaciones").update({ bot_atiende: true }).eq("id", r.conversacion_id);
         }
       }
     }

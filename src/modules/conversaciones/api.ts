@@ -72,6 +72,10 @@ export type AccionConversacion =
 export const accionConversacion = (id: string, a: AccionConversacion) =>
   apiFetch<FilaBandeja>(`${B}/${id}`, { method: "PATCH", body: JSON.stringify(a) });
 
+/** Receta 190: el asesor toma un chat que llevaba el bot. */
+export const tomarDeBot = (id: string) =>
+  apiFetch<{ fila: FilaBandeja }>(`${B}/${id}/tomar`, { method: "POST" }).then((r) => r.fila);
+
 export type CatalogoCierre = {
   familias: { id: string; nombre: string; subestados: { id: string; nombre: string; comportamiento: string | null }[] }[];
   clasificaciones: { codigo: string; tipo_codigo: string; nombre: string; sla_horas: number | null }[];

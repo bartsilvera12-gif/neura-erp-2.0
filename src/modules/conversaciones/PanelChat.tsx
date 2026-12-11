@@ -3,8 +3,8 @@
 /** Panel central: cabecera + hilo + caja de escritura del chat abierto, y sus ventanas. */
 import { useCallback, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Paperclip } from "lucide-react";
-import { accionConversacion, pedirCatalogoCierre } from "@/modules/conversaciones/api";
+import { Bot, Hand, Paperclip } from "lucide-react";
+import { accionConversacion, pedirCatalogoCierre, tomarDeBot } from "@/modules/conversaciones/api";
 import { nombreContacto, type FilaBandeja, type Mensaje, type OpcionesBandeja } from "@/modules/conversaciones/dominio";
 import { useHilo } from "@/modules/conversaciones/useHilo";
 import { CabeceraChat } from "@/modules/conversaciones/CabeceraChat";
@@ -123,6 +123,32 @@ export function PanelChat({
         onReabrir={() => void correr(() => accionConversacion(conv.id, { accion: "reabrir" }))}
         onFila={onFila}
       />
+      {conv.bot_atiende && conv.estado !== "cerrada" ? (
+        <div className="flex shrink-0 items-center gap-3 border-b border-violet-200 bg-gradient-to-r from-violet-50 via-white to-sky-50 px-3 py-2">
+          <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-violet-600 text-white shadow-sm">
+            <Bot className="h-4 w-4" aria-hidden />
+            <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 animate-pulse rounded-full border-2 border-white bg-emerald-400" />
+          </span>
+          <div className="min-w-0 flex-1 leading-tight">
+            <p className="text-xs font-semibold text-violet-900">El bot está atendiendo este chat</p>
+            <p className="text-[11px] text-slate-500">Si escribís vos, el bot se corre y el chat pasa a los asesores.</p>
+          </div>
+          <button
+            type="button"
+            disabled={ocupado}
+            onClick={() =>
+              void correr(async () => {
+                const f = await tomarDeBot(conv.id);
+                onAviso("Tomaste el chat: el bot ya no responde");
+                return f;
+              })
+            }
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-violet-700 disabled:opacity-60"
+          >
+            <Hand className="h-3.5 w-3.5" aria-hidden /> Tomar chat
+          </button>
+        </div>
+      ) : null}
       {hilo.error && !hilo.mensajes.length ? (
         <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">{hilo.error}</div>
       ) : null}
