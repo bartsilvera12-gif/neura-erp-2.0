@@ -20,6 +20,9 @@ const BRAND = clienteConfig.color;
  * Escritorio/tablet: popover portaleado en <body> (fixed, se abre hacia arriba si abajo no
  * entra) marcado como `data-capa-modal`, así Escape cierra SOLO el calendario aunque esté
  * dentro de un modal. Celular (< 640 px): hoja inferior con objetivos de 44 px.
+ * Escritura directa (escritorio): el campo acepta `dd/mm/aaaa` (y ` HH:mm`) con el teclado; las
+ * barras se ponen solas, el calendario sigue lo escrito y una fecha inválida o fuera de rango se
+ * marca en rojo y no se guarda. En celular se elige en la hoja.
  * Teclado: ↓ en el botón abre · flechas mueven el día · Re Pág/Av Pág cambian de mes
  * (Shift: de año) · Inicio/Fin: lunes/domingo · Enter elige · Esc cierra.
  */
@@ -67,6 +70,45 @@ function horaAhoraPY(paso: number) {
   let total = Math.ceil(((h % 24) * 60 + m) / paso) * paso;
   if (total >= 24 * 60) total = 24 * 60 - paso;
   return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
+}
+
+/** Lo tecleado → "dd/mm/aaaa" (+ " HH:mm"): las barras se agregan solas; "5/" se completa a "05/". */
+function enmascarar(raw: string, previo: string, conHora: boolean) {
+  const borrando = raw.length < previo.length;
+  let digitos = raw.replace(/\D/g, "");
+  if (!borrando && /\d\D/.test(raw)) {
+    // Día o mes de una cifra seguido de un separador ("5/", "15/3/") → se completa con 0.
+    const p = raw.split(/\D+/);
+    digitos = p.map((s, i) => (i < p.length - 1 && i < 2 && s.length === 1 ? `0${s}` : s)).join("");
+  }
+  digitos = digitos.slice(0, conHora ? 12 : 8);
+  const cortes: [number, string][] = [[2, "/"], [4, "/"], [8, " "], [10, ":"]];
+  let out = "";
+  for (let i = 0; i < digitos.length; i++) {
+    const c = cortes.find(([n]) => n === i);
+    if (c) out += c[1];
+    out += digitos[i];
+  }
+  if (!borrando) {
+    const fin = cortes.find(([n]) => n === digitos.length);
+    if (fin && (conHora || fin[0] < 8) && digitos.length < (conHora ? 12 : 8)) out += fin[1];
+  }
+  return out;
+}
+/** "dd/mm/aaaa[ HH:mm]" completo y real → ISO; si no, null. Con hora, la hora es opcional. */
+function leerEscrito(txt: string, conHora: boolean): { fecha: string; hora: string } | null {
+  const d = txt.replace(/\D/g, "");
+  if (d.length !== 8 && !(conHora && d.length === 12)) return null;
+  const dia = Number(d.slice(0, 2)), mes = Number(d.slice(2, 4)), anio = Number(d.slice(4, 8));
+  if (anio < 1900 || anio > 2100 || mes < 1 || mes > 12 || dia < 1) return null;
+  if (dia > new Date(Date.UTC(anio, mes, 0)).getUTCDate()) return null;
+  let hora = "";
+  if (d.length === 12) {
+    const h = Number(d.slice(8, 10)), mi = Number(d.slice(10, 12));
+    if (h > 23 || mi > 59) return null;
+    hora = `${pad(h)}:${pad(mi)}`;
+  }
+  return { fecha: aIso(anio, mes, dia), hora };
 }
 
 export function SelectorFecha({
@@ -119,6 +161,12 @@ export function SelectorFecha({
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const boton = useRef<HTMLButtonElement>(null);
+  const entrada = useRef<HTMLInputElement>(null);
+  /** lo que se está tecleando (null = se muestra el valor) y si eso no es una fecha válida */
+  const [borrador, setBorrador] = useState<string | null>(null);
+  const [invalido, setInvalido] = useState(false);
+  /** abierto desde el campo de texto: el foco se queda en el campo para seguir escribiendo */
+  const sinFocoEnDia = useRef(false);
   const panel = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; maxH: number } | null>(null);
 
@@ -130,19 +178,22 @@ export function SelectorFecha({
   const fueraDeRango = useCallback((iso: string) => (!!minF && iso < minF) || (!!maxF && iso > maxF), [minF, maxF]);
   const acotar = useCallback((iso: string) => (minF && iso < minF ? minF : maxF && iso > maxF ? maxF : iso), [minF, maxF]);
 
+  const texto = fecha ? `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}/${fecha.slice(0, 4)}${conHora && hora ? ` ${hora}` : ""}` : "";
+
   // Día con foco (teclado) y mes a la vista: el mes sigue siempre al foco.
   const [foco, setFoco] = useState(() => fecha || hoy);
   const mesVista = foco.slice(0, 7);
 
   const ancho = conHora && !esMovil ? 436 : 300;
 
-  function abrir() {
+  function abrir(enfocarDia = true) {
+    sinFocoEnDia.current = !enfocarDia;
     setFoco(acotar(fecha || hoy));
     setOpen(true);
   }
   const cerrar = useCallback((devolverFoco = true) => {
     setOpen(false);
-    if (devolverFoco) window.setTimeout(() => boton.current?.focus(), 0);
+    if (devolverFoco) window.setTimeout(() => (entrada.current ?? boton.current)?.focus(), 0);
   }, []);
 
   // Click afuera (escritorio; en celular cierra el fondo de la hoja).
@@ -198,7 +249,7 @@ export function SelectorFecha({
   useEffect(() => {
     if (!open || (!pos && !esMovil)) return;
     const t = window.setTimeout(() => {
-      panel.current?.querySelector<HTMLElement>(`[data-dia="${foco}"]`)?.focus({ preventScroll: true });
+      if (!sinFocoEnDia.current) panel.current?.querySelector<HTMLElement>(`[data-dia="${foco}"]`)?.focus({ preventScroll: true });
       panel.current?.querySelectorAll<HTMLElement>('[data-lista-hora] [aria-pressed="true"]').forEach((el) => el.scrollIntoView({ block: "center" }));
     }, esMovil ? 40 : 0);
     return () => window.clearTimeout(t);
@@ -247,6 +298,38 @@ export function SelectorFecha({
 
   function onTriggerKey(e: React.KeyboardEvent) {
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !open) { e.preventDefault(); abrir(); }
+  }
+
+  // ── Escritura directa ──────────────────────────────────────────────────────
+  function alEscribir(raw: string) {
+    const txt = enmascarar(raw, borrador ?? texto, conHora);
+    setBorrador(txt);
+    if (txt === "") { setInvalido(false); return; }
+    const leido = leerEscrito(txt, conHora);
+    const completo = txt.replace(/\D/g, "").length >= 8;
+    if (!leido || fueraDeRango(leido.fecha)) { setInvalido(completo); return; }
+    setInvalido(false);
+    setFoco(leido.fecha);
+    emitir(leido.fecha, leido.hora || hora);
+  }
+  function alSalirDelCampo() {
+    if (borrador === null) return;
+    if (borrador.trim() === "") onChange("");
+    else {
+      // año de 2 cifras ("05/03/26") → 2026
+      const d = borrador.replace(/\D/g, "");
+      const leido = d.length === 6 ? leerEscrito(`${d.slice(0, 4)}20${d.slice(4)}`, false) : null;
+      if (leido && !fueraDeRango(leido.fecha)) emitir(leido.fecha, hora);
+    }
+    setBorrador(null);
+    setInvalido(false);
+  }
+  function onCampoKey(e: React.KeyboardEvent) {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!open) abrir();
+      else panel.current?.querySelector<HTMLElement>(`[data-dia="${foco}"]`)?.focus({ preventScroll: true });
+    } else if (e.key === "Enter" && open) { e.preventDefault(); setOpen(false); }
   }
 
   // ── Calendario ──────────────────────────────────────────────────────────────
@@ -390,11 +473,48 @@ export function SelectorFecha({
   );
 
   // ── Disparador ──────────────────────────────────────────────────────────────
-  const texto = fecha ? `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}/${fecha.slice(0, 4)}${conHora && hora ? ` ${hora}` : ""}` : "";
   const ph = placeholder ?? (conHora ? "dd/mm/aaaa --:--" : "dd/mm/aaaa");
 
   return (
     <div ref={ref} className={`relative ${block ? "w-full" : ""} ${className}`}>
+      {!esMovil ? (
+        <div
+          title={invalido ? (minF || maxF ? "Fecha inválida o fuera del rango permitido" : "Fecha inválida") : undefined}
+          className={`flex w-full items-center justify-between gap-2 border bg-white text-left text-sm ${claseBoton ?? (compacto ? "rounded-lg px-3 py-2 text-slate-800" : "rounded-xl py-2.5 pl-3.5 pr-3 font-medium text-slate-600")} transition focus-within:border-[var(--brand)] focus-within:shadow-[0_0_0_4px_var(--brand-100)] ${disabled ? "cursor-not-allowed bg-slate-50 text-slate-400" : "hover:border-slate-300"}`}
+          style={{ borderColor: invalido ? "#f87171" : open ? BRAND : alerta ? "#fcd34d" : "#e2e8f0", boxShadow: open && !invalido ? `0 0 0 4px var(--brand-100)` : undefined }}
+        >
+          <input
+            ref={entrada}
+            id={id}
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            disabled={disabled}
+            value={borrador ?? texto}
+            placeholder={ph}
+            aria-label={etiqueta}
+            aria-invalid={invalido || undefined}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            onChange={(e) => alEscribir(e.target.value)}
+            onBlur={alSalirDelCampo}
+            onKeyDown={onCampoKey}
+            onClick={() => { if (!open) abrir(false); }}
+            className="min-w-0 flex-1 bg-transparent tabular-nums outline-none placeholder:font-normal placeholder:text-slate-400 disabled:cursor-not-allowed"
+          />
+          <button
+            ref={boton}
+            type="button"
+            tabIndex={-1}
+            disabled={disabled}
+            aria-label="Abrir calendario"
+            onClick={() => (open ? setOpen(false) : abrir())}
+            className="inline-flex shrink-0 items-center justify-center rounded text-slate-400 transition hover:text-slate-600 disabled:cursor-not-allowed"
+          >
+            <CalendarDays className="h-4 w-4" aria-hidden />
+          </button>
+        </div>
+      ) : (
       <button
         ref={boton}
         id={id}
@@ -411,6 +531,7 @@ export function SelectorFecha({
         <span className={`truncate tabular-nums ${texto ? "" : "font-normal text-slate-400"}`}>{texto || ph}</span>
         <CalendarDays className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
       </button>
+      )}
 
       {open && !disabled && esMovil ? (
         <HojaInferior

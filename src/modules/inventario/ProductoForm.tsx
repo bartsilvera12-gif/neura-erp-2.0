@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChefHat, History, ImagePlus, Loader2, Wand2, X } from "lucide-react";
+import { ChefHat, History, ImagePlus, Loader2, Plus, Wand2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api/client-fetch";
 import { clienteConfig } from "@/cliente.config";
 import { Drawer } from "@/components/Drawer";
 import { ALTO_MAX_MODAL, CapaModal } from "@/components/CapaModal";
-import { apiFetchCache } from "@/lib/api/cache-cliente";
+import { apiFetchCache, invalidar } from "@/lib/api/cache-cliente";
 import { Select } from "@/components/Select";
 import MontoInput from "@/components/ui/MontoInput";
 import { subirImagenProducto } from "@/modules/caja/upload-imagen";
@@ -23,6 +23,7 @@ import { opcionesDepositos, useDepositos } from "@/modules/inventario/depositos"
 import { loteAutomatico } from "@/modules/inventario/vencimientos";
 import { hoyPY } from "@/lib/fecha/paraguay";
 import { SelectorFecha } from "@/components/SelectorFecha";
+import { CANTIDAD_DISTRIBUIDOR_DEFECTO, CANTIDAD_MAYORISTA_DEFECTO } from "@/modules/inventario/precios";
 import { useEstaciones } from "@/modules/mesas/useEstaciones";
 import { nombreEstacion } from "@/modules/mesas/tipos";
 
@@ -97,6 +98,9 @@ export function ProductoForm({
     precio_venta: Number(producto?.precio_venta ?? 0),
     precio_mayorista: Number(producto?.precio_mayorista ?? 0),
     precio_distribuidor: Number(producto?.precio_distribuidor ?? 0),
+    // receta 184: desde cuántas unidades se aplica cada lista (vacío = 10 y 20)
+    cantidad_minima_mayorista: producto?.cantidad_minima_mayorista ? String(Number(producto.cantidad_minima_mayorista)) : "",
+    cantidad_minima_distribuidor: producto?.cantidad_minima_distribuidor ? String(Number(producto.cantidad_minima_distribuidor)) : "",
     descuento_pct: producto?.descuento_pct ? String(producto.descuento_pct) : "",
     stock_minimo: String(producto?.stock_minimo ?? ""),
     controla_stock: producto?.controla_stock ?? true,
@@ -175,6 +179,9 @@ export function ProductoForm({
   // Categoría → subcategoría: el producto guarda la hoja (la sub si se eligió, si no la categoría).
   const porId = useMemo(() => new Map(cats.map((c) => [c.id, c])), [cats]);
   const cat = partesCategoria(f.categoria_principal_id, porId);
+  // QA 4: crear categoría / subcategoría sin salir del producto ("sub" = dentro de la categoría elegida).
+  const [nuevaCat, setNuevaCat] = useState<"madre" | "sub" | null>(null);
+  const puedeCrearCat = esAdmin;
   const visible = (c: Categoria) => c.activo || c.id === cat.madre?.id || c.id === cat.sub?.id;
   const madres = cats.filter((c) => !c.parent_id && visible(c));
   const subs = cat.madre ? cats.filter((c) => c.parent_id === cat.madre!.id && visible(c)) : [];
@@ -187,7 +194,15 @@ export function ProductoForm({
   const conStock = !esMenu && f.controla_stock;
   const cantInicial = !editando && conStock ? Number(stockIni.cantidad) || 0 : 0;
   const faltaInicial = cantInicial > 0 && (!depositoInicial || (f.controla_lotes && !stockIni.vencimiento));
-  const puede = !soloLectura && f.nombre.trim() !== "" && f.sku.trim() !== "" && !faltaInicial;
+  // Los precios por lista nunca pueden superar al de venta (QA 7); el vencimiento del lote inicial no puede ser pasado (QA 6).
+  const mayoristaMayor = !esMP && f.precio_mayorista > 0 && f.precio_mayorista > f.precio_venta;
+  const distribuidorMayor = !esMP && f.precio_distribuidor > 0 && f.precio_distribuidor > f.precio_venta;
+  // Receta 184: el distribuidor se aplica desde más unidades que el mayorista.
+  const desdeMayorista = Number(f.cantidad_minima_mayorista) || CANTIDAD_MAYORISTA_DEFECTO;
+  const desdeDistribuidor = Number(f.cantidad_minima_distribuidor) || CANTIDAD_DISTRIBUIDOR_DEFECTO;
+  const cantidadesMal = !esMP && f.precio_mayorista > 0 && f.precio_distribuidor > 0 && desdeDistribuidor <= desdeMayorista;
+  const vencimientoPasado = cantInicial > 0 && f.controla_lotes && !!stockIni.vencimiento && stockIni.vencimiento < hoyPY();
+  const puede = !soloLectura && f.nombre.trim() !== "" && f.sku.trim() !== "" && !faltaInicial && !mayoristaMayor && !distribuidorMayor && !cantidadesMal && !vencimientoPasado;
 
   const [margenStr, setMargenStr] = useState<string | null>(null);
   // Cálculos en vivo (IVA incluido en precio y costo, igual que el listado).
@@ -238,6 +253,8 @@ export function ProductoForm({
       precio_venta: f.precio_venta || 0,
       precio_mayorista: f.precio_mayorista || null,
       precio_distribuidor: f.precio_distribuidor || null,
+      cantidad_minima_mayorista: Number(f.cantidad_minima_mayorista) || null,
+      cantidad_minima_distribuidor: Number(f.cantidad_minima_distribuidor) || null,
       descuento_pct: desc,
       // El stock no se edita: en el alta, el inicial queda como ajuste de inventario (AJ-).
       stock_inicial: cantInicial > 0
@@ -381,7 +398,10 @@ export function ProductoForm({
             </div>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block">
-                <span className={ET}>Categoría</span>
+                <span className={`${ET} flex items-center justify-between gap-2`}>
+                  Categoría
+                  {puedeCrearCat && !soloLectura ? <button type="button" onClick={(e) => { e.preventDefault(); setNuevaCat("madre"); }} className="inline-flex items-center gap-1 font-semibold text-[var(--brand)] hover:underline"><Plus className="h-3.5 w-3.5" /> Nueva</button> : null}
+                </span>
                 <Select
                   value={cat.madre?.id ?? ""}
                   onChange={(v) => set("categoria_principal_id", v)}
@@ -391,7 +411,10 @@ export function ProductoForm({
                 />
               </label>
               <label className="block">
-                <span className={ET}>Subcategoría <span className="font-normal text-slate-400">(opcional)</span></span>
+                <span className={`${ET} flex items-center justify-between gap-2`}>
+                  <span>Subcategoría <span className="font-normal text-slate-400">(opcional)</span></span>
+                  {puedeCrearCat && !soloLectura && cat.madre ? <button type="button" onClick={(e) => { e.preventDefault(); setNuevaCat("sub"); }} className="inline-flex items-center gap-1 font-semibold text-[var(--brand)] hover:underline"><Plus className="h-3.5 w-3.5" /> Nueva</button> : null}
+                </span>
                 <Select
                   value={cat.sub?.id ?? ""}
                   onChange={(v) => set("categoria_principal_id", v || cat.madre?.id || "")}
@@ -405,6 +428,18 @@ export function ProductoForm({
                 />
               </label>
             </div>
+            {nuevaCat ? (
+              <NuevaCategoriaModal
+                madre={nuevaCat === "sub" ? cat.madre ?? null : null}
+                onClose={() => setNuevaCat(null)}
+                onCreada={(c) => {
+                  setCats((p) => [...p, c].sort((a, b) => a.nombre.localeCompare(b.nombre, "es")));
+                  invalidar("/api/inventario/categorias");
+                  set("categoria_principal_id", c.id);
+                  setNuevaCat(null);
+                }}
+              />
+            ) : null}
             <div className="mt-3">
               <span className={ET}>Proveedor principal <span className="font-normal text-slate-400">(opcional)</span></span>
               <SelectorProveedor value={f.proveedor_principal_id} onChange={(id) => set("proveedor_principal_id", id)} />
@@ -453,12 +488,34 @@ export function ProductoForm({
               <label className="block">
                 <span className={ET}>Precio mayorista <span className="font-normal text-slate-400">(opcional)</span></span>
                 <MontoInput decimals={false} value={f.precio_mayorista} onChange={(v) => set("precio_mayorista", v)} className={NUM} placeholder="—" />
+                {f.precio_mayorista > 0 ? (
+                  <span className="mt-1.5 flex items-center gap-2 text-xs text-slate-500">
+                    Se aplica desde
+                    <input inputMode="numeric" aria-label="Unidades desde las que se aplica el precio mayorista" value={f.cantidad_minima_mayorista} onChange={(e) => set("cantidad_minima_mayorista", e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder={String(CANTIDAD_MAYORISTA_DEFECTO)} className="h-8 w-16 rounded-lg border border-slate-200 bg-white px-2 text-right text-sm tabular-nums text-slate-800 outline-none focus:border-[var(--brand)]" />
+                    unidades
+                  </span>
+                ) : null}
               </label>
               <label className="block">
                 <span className={ET}>Precio distribuidor <span className="font-normal text-slate-400">(opcional)</span></span>
                 <MontoInput decimals={false} value={f.precio_distribuidor} onChange={(v) => set("precio_distribuidor", v)} className={NUM} placeholder="—" />
+                {f.precio_distribuidor > 0 ? (
+                  <span className="mt-1.5 flex items-center gap-2 text-xs text-slate-500">
+                    Se aplica desde
+                    <input inputMode="numeric" aria-label="Unidades desde las que se aplica el precio distribuidor" value={f.cantidad_minima_distribuidor} onChange={(e) => set("cantidad_minima_distribuidor", e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder={String(CANTIDAD_DISTRIBUIDOR_DEFECTO)} className="h-8 w-16 rounded-lg border border-slate-200 bg-white px-2 text-right text-sm tabular-nums text-slate-800 outline-none focus:border-[var(--brand)]" />
+                    unidades
+                  </span>
+                ) : null}
               </label>
             </div>
+            {cantidadesMal ? (
+              <p role="alert" className="mt-1.5 text-xs font-medium text-red-600">El precio distribuidor tiene que aplicarse desde más unidades que el mayorista ({desdeMayorista}).</p>
+            ) : null}
+            {mayoristaMayor || distribuidorMayor ? (
+              <p role="alert" className="mt-1.5 text-xs font-medium text-red-600">
+                El precio {mayoristaMayor && distribuidorMayor ? "mayorista y el distribuidor no pueden" : mayoristaMayor ? "mayorista no puede" : "distribuidor no puede"} ser mayor al precio de venta ({gs(f.precio_venta)}).
+              </p>
+            ) : null}
 
             <div className="mt-3 grid grid-cols-[120px_1fr] items-end gap-3">
               <label className="block">
@@ -594,7 +651,7 @@ export function ProductoForm({
                     </label>
                     <div className="block">
                       <span className={ET}>Vencimiento *</span>
-                      <SelectorFecha block etiqueta="Vencimiento del lote" value={stockIni.vencimiento} onChange={(v) => setStockIni((p) => ({ ...p, vencimiento: v }))} />
+                      <SelectorFecha block min={hoyPY()} etiqueta="Vencimiento del lote" value={stockIni.vencimiento} onChange={(v) => setStockIni((p) => ({ ...p, vencimiento: v }))} />
                     </div>
                   </div>
                 ) : null}
@@ -670,6 +727,65 @@ function Interruptor({ checked, onChange, label, detalle }: { checked: boolean; 
         <span className="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all" style={{ left: checked ? 18 : 2 }} />
       </span>
     </button>
+  );
+}
+
+/**
+ * Alta rápida de una categoría (o de una subcategoría dentro de `madre`) sin salir del producto.
+ * No es un <form>: está dentro del formulario del producto y un submit lo guardaría también.
+ */
+function NuevaCategoriaModal({ madre, onClose, onCreada }: { madre: Categoria | null; onClose: () => void; onCreada: (c: Categoria) => void }) {
+  const [nombre, setNombre] = useState("");
+  const [descripcion, setDescripcion] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const titulo = madre ? "Nueva subcategoría" : "Nueva categoría";
+  async function crear() {
+    if (!nombre.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await apiFetch<{ categoria: Categoria }>("/api/inventario/categorias", {
+        method: "POST",
+        body: JSON.stringify({ nombre: nombre.trim(), descripcion: descripcion.trim() || null, parent_id: madre?.id ?? null }),
+      });
+      onCreada(r.categoria);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+  const alEnter = (e: React.KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); void crear(); } };
+  return (
+    <CapaModal onClose={busy ? undefined : onClose} z="z-[140]">
+      <div role="dialog" aria-modal="true" aria-label={titulo} onClick={(e) => e.stopPropagation()}
+        className={`flex w-full max-w-md ${ALTO_MAX_MODAL} flex-col overflow-hidden rounded-2xl bg-white shadow-2xl`} style={{ animation: "modal-pop 0.18s cubic-bezier(0.16,1,0.3,1)" }}>
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div className="min-w-0">
+            <h3 className="text-base font-semibold text-slate-900">{titulo}</h3>
+            <p className="mt-0.5 text-xs text-slate-500">{madre ? <>Queda dentro de <b>{madre.nombre}</b> y elegida en el producto.</> : "Queda elegida en el producto."}</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Cerrar" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600"><X className="h-5 w-5" /></button>
+        </div>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
+          <label className="block">
+            <span className={ET}>Nombre *</span>
+            <input autoFocus value={nombre} onChange={(e) => setNombre(e.target.value.slice(0, 80))} onKeyDown={alEnter} className={INPUT} placeholder={madre ? "Ej: Tornillos" : "Ej: Ferretería"} />
+          </label>
+          <label className="block">
+            <span className={ET}>Descripción <span className="font-normal text-slate-400">(opcional)</span></span>
+            <input value={descripcion} onChange={(e) => setDescripcion(e.target.value.slice(0, 300))} onKeyDown={alEnter} className={INPUT} />
+          </label>
+          {error ? <p role="alert" className="text-xs font-medium text-red-600">{error}</p> : null}
+        </div>
+        <div className="flex shrink-0 justify-end gap-2 border-t border-slate-100 px-5 py-3">
+          <button type="button" onClick={onClose} disabled={busy} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancelar</button>
+          <button type="button" onClick={() => void crear()} disabled={busy || !nombre.trim()} className="inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition hover:brightness-95 disabled:opacity-40" style={{ backgroundColor: BRAND }}>
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{busy ? "Creando…" : madre ? "Crear subcategoría" : "Crear categoría"}
+          </button>
+        </div>
+      </div>
+    </CapaModal>
   );
 }
 

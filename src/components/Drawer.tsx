@@ -22,12 +22,15 @@ export function Drawer({
   onClose,
   children,
   footer,
+  z = "z-[110]",
 }: {
   titulo: string;
   subtitulo?: string;
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  /** capa (ej. z-[140] para abrirlo encima de un modal) */
+  z?: string;
 }) {
   const capa = useRef<HTMLDivElement>(null);
   useViewportVisible(capa);
@@ -61,7 +64,7 @@ export function Drawer({
     <div
       ref={capa}
       data-capa-modal=""
-      className="fixed inset-0 z-[110] flex justify-end bg-slate-900/40 backdrop-blur-[2px]"
+      className={`fixed inset-0 ${z} flex justify-end bg-slate-900/40 backdrop-blur-[2px]`}
       style={{ animation: "modal-backdrop 0.15s ease-out" }}
       onClick={onClose}
     >

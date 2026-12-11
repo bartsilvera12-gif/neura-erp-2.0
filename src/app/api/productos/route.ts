@@ -23,6 +23,8 @@ import type { TenantDb } from "@/lib/api/tenant-db";
 import { ok, created, fail, ERR } from "@/lib/api/responses";
 import { faltaFuncion } from "@/modules/inventario/server/ids";
 import { falloRpc } from "@/modules/inventario/server/rpc";
+import { hoyPY } from "@/lib/fecha/paraguay";
+import { errorCantidadesLista, errorPreciosLista } from "@/modules/inventario/precios";
 
 /** Agrega a cada fila sus cantidades por depósito (una consulta para toda la página). */
 async function conStockPorDeposito(db: TenantDb, rows: Record<string, unknown>[]) {
@@ -40,10 +42,10 @@ async function conStockPorDeposito(db: TenantDb, rows: Record<string, unknown>[]
 }
 
 const COLS =
-  "id, nombre, sku, codigo_barras, categoria_principal_id, proveedor_principal_id, costo_promedio, precio_venta, precio_mayorista, precio_distribuidor, descuento_pct, stock_actual, stock_minimo, unidad_medida, tipo_iva, tipo_producto, controla_stock, controla_lotes, es_vendible, activo, imagen_url";
+  "id, nombre, sku, codigo_barras, categoria_principal_id, proveedor_principal_id, costo_promedio, precio_venta, precio_mayorista, precio_distribuidor, cantidad_minima_mayorista, cantidad_minima_distribuidor, descuento_pct, stock_actual, stock_minimo, unidad_medida, tipo_iva, tipo_producto, controla_stock, controla_lotes, es_vendible, activo, imagen_url";
 // Lo que lee la caja (POS) de cada producto: ni costos, ni categoría, ni proveedor.
 const COLS_POS =
-  "id, nombre, sku, codigo_barras, precio_venta, precio_mayorista, precio_distribuidor, descuento_pct, stock_actual, unidad_medida, tipo_iva, controla_stock, imagen_url";
+  "id, nombre, sku, codigo_barras, precio_venta, precio_mayorista, precio_distribuidor, cantidad_minima_mayorista, cantidad_minima_distribuidor, descuento_pct, stock_actual, unidad_medida, tipo_iva, controla_stock, imagen_url";
 // Tope de filas por respuesta de PostgREST (max-rows).
 const LOTE = 1000;
 
@@ -204,6 +206,9 @@ const crearProducto = z.object({
   precio_venta: z.coerce.number().min(0).default(0),
   precio_mayorista: z.coerce.number().min(0).nullish(),
   precio_distribuidor: z.coerce.number().min(0).nullish(),
+  /** receta 184: desde cuántas unidades se aplica cada lista (vacío = 10 y 20) */
+  cantidad_minima_mayorista: z.coerce.number().positive("La cantidad del mayorista tiene que ser mayor a 0").max(1e6).nullish(),
+  cantidad_minima_distribuidor: z.coerce.number().positive("La cantidad del distribuidor tiene que ser mayor a 0").max(1e6).nullish(),
   descuento_pct: z.coerce.number().min(0).max(100).default(0),
   /** stock con el que arranca: queda como ajuste de inventario inicial en ese depósito */
   stock_inicial: z
@@ -238,6 +243,9 @@ export const POST = withTenant(
     if (campos.tipo_producto === "menu") { campos.controla_stock = false; campos.controla_lotes = false; }
     if (campos.tipo_producto === "materia_prima") { campos.es_vendible = false; campos.en_menu_qr = false; campos.estacion_id = null; }
     if (stock_inicial && !campos.controla_stock) return fail("Un producto que no controla stock no lleva stock inicial.", 400);
+    if (stock_inicial?.vencimiento && stock_inicial.vencimiento < hoyPY()) return fail("El vencimiento del lote no puede ser una fecha pasada.", 400);
+    const errPrecios = campos.tipo_producto === "materia_prima" ? null : errorPreciosLista(campos.precio_venta, campos.precio_mayorista, campos.precio_distribuidor) ?? errorCantidadesLista(campos);
+    if (errPrecios) return fail(errPrecios, 400);
     // Lotes solo tiene sentido si controla stock.
     const { data, error } = await ctx.db.insert("productos", {
       ...campos,

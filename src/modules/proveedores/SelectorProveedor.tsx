@@ -2,14 +2,16 @@
 
 /**
  * Selector de proveedor con búsqueda inteligente: escribís parte del nombre, RUC o
- * vendedor y elegís. Si no existe, "+ Crear proveedor «X»" lo da de alta ahí mismo
- * (solo con la razón social; el resto se completa después en Proveedores).
+ * vendedor y elegís. Si no existe, "+ Crear proveedor «X»" (o el botón "Nuevo") abre el
+ * formulario completo de proveedor encima, sin salir de la pantalla: RUC, contacto,
+ * condiciones de pago y rubros. Al guardar queda elegido.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Plus, Truck, X } from "lucide-react";
-import { apiFetch } from "@/lib/api/client-fetch";
 import { buscar } from "@/lib/busqueda";
-import { nombreProveedor, type ProveedorMin as ProvMin } from "@/modules/proveedores/tipos";
+import { apiFetchCache, invalidar } from "@/lib/api/cache-cliente";
+import { ProveedorForm } from "@/modules/proveedores/ProveedorForm";
+import { nombreProveedor, type CategoriaProveedor, type ProveedorMin as ProvMin } from "@/modules/proveedores/tipos";
 // Una sola carga por pantalla aunque haya varios selectores (cache compartido con las
 // pantallas de Compras: /api/proveedores?min=1).
 import { cargarProveedores } from "@/modules/proveedores/cache";
@@ -31,6 +33,8 @@ export function SelectorProveedor({
   const [hi, setHi] = useState(0);
   const [creando, setCreando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** alta completa abierta: el nombre con el que arranca y los rubros disponibles */
+  const [alta, setAlta] = useState<{ nombre: string; rubros: CategoriaProveedor[] } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => { void cargarProveedores().then(setLista); }, []);
@@ -59,23 +63,23 @@ export function SelectorProveedor({
     setAbierto(false);
   }
 
+  /** Abre el formulario completo de proveedor (los rubros se cargan antes; si fallan, va sin ellos). */
   async function crear() {
-    const nombre = texto.trim();
-    if (!nombre) return;
     setCreando(true);
     setError(null);
-    try {
-      const r = await apiFetch<{ id: string }>("/api/proveedores", { method: "POST", body: JSON.stringify({ nombre }) });
-      const nuevos = await cargarProveedores(true);
-      setLista(nuevos);
-      onChange(r.id, nombre);
-      setTexto("");
-      setAbierto(false);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setCreando(false);
-    }
+    const rubros = await apiFetchCache<{ categorias: CategoriaProveedor[] }>("/api/proveedores/categorias").then((r) => r.categorias ?? []).catch(() => []);
+    setCreando(false);
+    setAbierto(false);
+    setAlta({ nombre: texto.trim(), rubros });
+  }
+  async function alCrear(id: string) {
+    setAlta(null);
+    invalidar("/api/proveedores/categorias");
+    const nuevos = await cargarProveedores(true);
+    setLista(nuevos);
+    const p = nuevos.find((x) => x.id === id);
+    onChange(id, p ? nombreProveedor(p) : null);
+    setTexto("");
   }
 
   if (elegido) {
@@ -95,6 +99,7 @@ export function SelectorProveedor({
 
   return (
     <div ref={ref} className="relative">
+      <div className="flex items-stretch gap-2">
       <input
         value={texto}
         onChange={(e) => { setTexto(e.target.value); setAbierto(true); setHi(0); }}
@@ -110,8 +115,15 @@ export function SelectorProveedor({
           } else if (e.key === "Escape") setAbierto(false);
         }}
         placeholder={placeholder}
-        className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none transition hover:border-slate-300 focus:border-[var(--brand)] focus:ring-4 focus:ring-[var(--brand-100)]"
+        className="w-full min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none transition hover:border-slate-300 focus:border-[var(--brand)] focus:ring-4 focus:ring-[var(--brand-100)]"
       />
+      {permitirCrear ? (
+        <button type="button" onClick={() => void crear()} disabled={creando}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-[var(--brand)] transition hover:bg-[var(--brand-50)] disabled:opacity-50 max-sm:min-h-11">
+          {creando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Nuevo
+        </button>
+      ) : null}
+      </div>
       {abierto && opciones > 0 ? (
         <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
           {resultados.map((p, i) => (
@@ -135,6 +147,13 @@ export function SelectorProveedor({
         </ul>
       ) : null}
       {error ? <p className="mt-1 text-xs text-rose-600">{error}</p> : null}
+      {/* El panel va en <body>, pero sus eventos suben por React: se corta el submit para que no
+          guarde también el formulario que contiene al selector (producto, compra, gasto). */}
+      {alta ? (
+        <div onSubmit={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
+          <ProveedorForm z="z-[140]" categorias={alta.rubros} nombreInicial={alta.nombre} onClose={() => setAlta(null)} onSaved={(id) => void alCrear(id)} />
+        </div>
+      ) : null}
     </div>
   );
 }

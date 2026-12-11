@@ -14,6 +14,7 @@ import { ok, fail, ERR } from "@/lib/api/responses";
 import { COLS_PRODUCTO_DETALLE } from "@/modules/inventario/server/productos-lote";
 import { UUID_RE, idDeRuta, idInvalido } from "@/modules/inventario/server/ids";
 import { falloRpc } from "@/modules/inventario/server/rpc";
+import { errorCantidadesLista, errorPreciosLista } from "@/modules/inventario/precios";
 
 function prodId(req: { url: string }): string | null {
   return idDeRuta(req.url, "productos");
@@ -43,6 +44,9 @@ const editar = z.object({
   precio_venta: z.coerce.number().min(0).optional(),
   precio_mayorista: z.coerce.number().min(0).nullish(),
   precio_distribuidor: z.coerce.number().min(0).nullish(),
+  /** receta 184: desde cuántas unidades se aplica cada lista (vacío = 10 y 20) */
+  cantidad_minima_mayorista: z.coerce.number().positive("La cantidad del mayorista tiene que ser mayor a 0").max(1e6).nullish(),
+  cantidad_minima_distribuidor: z.coerce.number().positive("La cantidad del distribuidor tiene que ser mayor a 0").max(1e6).nullish(),
   descuento_pct: z.coerce.number().min(0).max(100).optional(),
   stock_minimo: z.coerce.number().optional(),
   unidad_medida: z.string().trim().optional(),
@@ -66,6 +70,26 @@ export const PATCH = withTenant(
     const id = prodId(req);
     if (!id) return ERR.invalid("Falta el id del producto");
     if (!UUID_RE.test(id)) return idInvalido();
+    // Mayorista y distribuidor nunca por encima del precio de venta: se compara con lo que queda guardado.
+    if (input.precio_venta !== undefined || input.precio_mayorista != null || input.precio_distribuidor != null || input.cantidad_minima_mayorista !== undefined || input.cantidad_minima_distribuidor !== undefined) {
+      const act = await ctx.db.select("productos", "precio_venta, precio_mayorista, precio_distribuidor, cantidad_minima_mayorista, cantidad_minima_distribuidor, tipo_producto").eq("id", id).limit(1);
+      if (act.error) return ERR.server();
+      const a = act.data?.[0] as unknown as { precio_venta: number | null; precio_mayorista: number | null; precio_distribuidor: number | null; cantidad_minima_mayorista: number | null; cantidad_minima_distribuidor: number | null; tipo_producto: string } | undefined;
+      if (!a) return ERR.notFound("producto");
+      if ((input.tipo_producto ?? a.tipo_producto) !== "materia_prima") {
+        const err = errorPreciosLista(
+          input.precio_venta ?? Number(a.precio_venta ?? 0),
+          input.precio_mayorista !== undefined ? input.precio_mayorista : a.precio_mayorista,
+          input.precio_distribuidor !== undefined ? input.precio_distribuidor : a.precio_distribuidor,
+        ) ?? errorCantidadesLista({
+          precio_mayorista: input.precio_mayorista !== undefined ? input.precio_mayorista : a.precio_mayorista,
+          precio_distribuidor: input.precio_distribuidor !== undefined ? input.precio_distribuidor : a.precio_distribuidor,
+          cantidad_minima_mayorista: input.cantidad_minima_mayorista !== undefined ? input.cantidad_minima_mayorista : a.cantidad_minima_mayorista,
+          cantidad_minima_distribuidor: input.cantidad_minima_distribuidor !== undefined ? input.cantidad_minima_distribuidor : a.cantidad_minima_distribuidor,
+        });
+        if (err) return fail(err, 400);
+      }
+    }
     const patch: Record<string, unknown> = { ...input, updated_at: new Date().toISOString() };
     if (input.codigo_barras !== undefined) patch.codigo_barras = input.codigo_barras || null;
     // Lotes solo tiene sentido si controla stock.

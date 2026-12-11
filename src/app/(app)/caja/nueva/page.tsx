@@ -19,6 +19,7 @@
 
 import Link from "next/link";
 import { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, CheckCircle2, ChevronRight, ClipboardList, FileSignature, Info, Loader2, Lock, Package, Printer, Receipt, RotateCw, Search, Trash2, UserRound, UserRoundPlus, X } from "lucide-react";
 import { Select } from "@/components/Select";
@@ -64,6 +65,7 @@ import {
   type TipoIva,
   type TipoPrecio,
 } from "@/modules/caja/lib";
+import { listaPorCantidad } from "@/modules/inventario/precios";
 import { analizarConversion, type AnalisisConversion, type ConversionPresupuesto } from "@/modules/presupuestos/caja";
 import { usePresupuestosPorCobrar } from "@/modules/presupuestos/cobrar";
 import { numeroConRevision, type PresupuestoPorCobrar } from "@/modules/presupuestos/tipos";
@@ -77,14 +79,9 @@ type PresupuestoEnCaja =
   | { id: string; etiqueta: string; prospecto: string | null; a: AnalisisConversion; lineaDe: Record<string, string> }
   | { error: string };
 
-// Escalonado por cantidad (regla del negocio): ≥10 mayorista, ≥20 distribuidor.
-const UMBRAL_MAYORISTA = 10;
-const UMBRAL_DISTRIBUIDOR = 20;
-function tierPorCantidad(c: number): TipoPrecio {
-  if (c >= UMBRAL_DISTRIBUIDOR) return "distribuidor";
-  if (c >= UMBRAL_MAYORISTA) return "mayorista";
-  return "minorista";
-}
+// Escalonado por cantidad: cada producto dice desde cuántas unidades va el mayorista y el
+// distribuidor (receta 184); sin dato, 10 y 20.
+const tierPorCantidad = (c: number, p: Producto): TipoPrecio => listaPorCantidad(c, p);
 
 const IVAS_SEG: TipoIva[] = ["EXENTA", "5%", "10%"];
 const ivaCorto = (t: TipoIva) => (t === "EXENTA" ? "Ex" : t);
@@ -429,7 +426,7 @@ function CajaPageContenido() {
   const hitsDiferidos = useMemo(() => (qDiferida.trim() ? buscarEnIndice(indice, qDiferida, 8) : []), [indice, qDiferida]);
   const hits = q.trim() ? hitsDiferidos : [];
 
-  const tierDe = useCallback((l: CartLine): TipoPrecio => (l.tier_manual ? l.tipo_precio : tierPorCantidad(l.cantidad)), []);
+  const tierDe = useCallback((l: CartLine): TipoPrecio => (l.tier_manual ? l.tipo_precio : tierPorCantidad(l.cantidad, l.producto)), []);
   const precioEfectivo = useCallback((l: CartLine) => precioSegunLista(l.producto, tierDe(l)), [tierDe]);
   // Precio de lista/override por unidad (SIN descuento).
   const precioActual = useCallback((l: CartLine) => (l.precio_override != null && l.precio_override > 0 ? l.precio_override : precioEfectivo(l)), [precioEfectivo]);
@@ -1347,8 +1344,9 @@ function CajaPageContenido() {
       {/* Venta registrada: aviso FLOTANTE (no empuja el contenido: al irse no se corre nada y el
           click no cae en otro lado). En celular / tablet va sobre el pie fijo; en escritorio,
           arriba al centro, sobre la barra superior (no tapa el carrito ni el buscador). */}
-      {ventaOk && (
-        <div role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-800 shadow-xl fixed z-40 lg:top-3 lg:left-1/2 lg:z-50 lg:w-max lg:max-w-[min(40rem,calc(100vw-2rem))] lg:-translate-x-1/2 max-lg:inset-x-3 max-lg:bottom-[calc(env(safe-area-inset-bottom)+5.75rem)] max-lg:py-3 max-lg:pr-1.5 max-lg:shadow-xl sm:max-lg:mx-auto sm:max-lg:max-w-xl"
+      {/* Va portaleado en <body>: dentro de la página quedaba DEBAJO de la barra superior (QA 10). */}
+      {ventaOk && typeof document !== "undefined" && createPortal(
+        <div role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-800 shadow-xl fixed z-[65] lg:top-3 lg:left-1/2 lg:w-max lg:max-w-[min(40rem,calc(100vw-2rem))] lg:-translate-x-1/2 max-lg:inset-x-3 max-lg:bottom-[calc(env(safe-area-inset-bottom)+5.75rem)] max-lg:py-3 max-lg:pr-1.5 max-lg:shadow-xl sm:max-lg:mx-auto sm:max-lg:max-w-xl"
           style={{ animation: "fade-in 0.2s ease-out" }}>
           <CheckCircle2 className="h-5 w-5 shrink-0" />
           <span className="min-w-0 flex-1 lg:flex-none">Venta <strong>{ventaOk.numero}</strong> registrada.{ventaOk.impreso ? " Ticket enviado a imprimir." : null}</span>
@@ -1360,7 +1358,8 @@ function CajaPageContenido() {
           ) : null}
           {ventaPresu ? <span className="font-normal max-lg:order-last">{ventaPresu}</span> : null}
           <button type="button" onClick={() => setVentaOk(null)} aria-label="Cerrar aviso" className="ml-auto inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-emerald-500 hover:text-emerald-800 lg:h-auto lg:w-auto"><X className="h-4 w-4" /></button>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* Venta desde un presupuesto: qué se cargó y qué revisar antes de cobrar. */}

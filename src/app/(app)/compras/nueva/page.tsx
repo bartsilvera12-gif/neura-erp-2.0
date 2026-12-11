@@ -1031,23 +1031,29 @@ function LineaCompra({ l, prod, moneda, factor, excede, conmutador, onCambiar, o
           <MontoInput value={l.costo} onChange={(v) => onCambiar({ costo: v })} decimals={moneda === "USD"} placeholder="0" className={`${INPUT} py-2 text-right tabular-nums`} />
         </label>
         <label className="col-span-2 flex flex-col justify-end sm:col-span-1">
-          <span className={ET}>Nuevo precio de venta <span className="font-normal text-slate-400">(opcional)</span></span>
+          <span className={ET}>Nuevo precio de venta {moneda === "USD" ? "(Gs.) " : ""}<span className="font-normal text-slate-400">(opcional)</span></span>
           <MontoInput value={l.precioNuevo || ""} onChange={(v) => onCambiar({ precioNuevo: v })} decimals={false} placeholder={Number(prod.precio_venta).toLocaleString("es-PY")} className={`${INPUT} py-2 text-right tabular-nums`} />
         </label>
       </div>
+      {/* QA 8: la compra puede ser en dólares, pero se vende en guaraníes: se avisa para que no lo carguen en US$. */}
+      {moneda === "USD" ? (
+        <p className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+          El costo va en <b>dólares</b>, pero el precio de venta se carga en <b>guaraníes</b>{costoGs > 0 ? <> (el costo equivale a {gs(Math.round(costoGs))} c/u)</> : null}.
+        </p>
+      ) : null}
 
       {prod.controla_stock && prod.controla_lotes ? (
-        <div className="mt-2 grid grid-cols-1 gap-2 rounded-lg bg-slate-50/70 p-2 min-[420px]:grid-cols-2 sm:grid-cols-3">
+        <div className="mt-2 grid grid-cols-1 gap-2 rounded-lg bg-slate-50/70 p-2 min-[420px]:grid-cols-2">
           <label className="flex flex-col justify-end">
             <span className={ET}>Lote <span className="font-normal text-slate-400">(editable)</span></span>
             <input value={l.lote} enterKeyHint="next" autoComplete="off" autoCapitalize="characters" onChange={(e) => onCambiar({ lote: e.target.value.slice(0, 40) })} placeholder={loteAutomatico(hoyPY())} className={`${INPUT} bg-white py-2 uppercase tabular-nums`} />
           </label>
           <div className="flex min-w-0 flex-col justify-end">
             <span className={ET}>Vencimiento *</span>
-            <SelectorFecha block etiqueta="Vencimiento del lote" value={l.vencimiento} onChange={(v) => onCambiar({ vencimiento: v })} alerta={!l.vencimiento} claseBoton="rounded-xl px-3 py-2 text-slate-800" />
+            <SelectorFecha block min={hoyPY()} etiqueta="Vencimiento del lote" value={l.vencimiento} onChange={(v) => onCambiar({ vencimiento: v })} alerta={!l.vencimiento} claseBoton="rounded-xl px-3 py-2 text-slate-800" />
           </div>
-          <p className="self-end text-[11px] text-slate-500 min-[420px]:col-span-2 sm:col-span-1 sm:pb-2">
-            {!l.vencimiento ? "Cargá el vencimiento de este lote."
+          <p className="self-end text-[11px] text-slate-500 min-[420px]:col-span-2">
+            {!l.vencimiento ? "Cargá el vencimiento de este lote (no puede ser una fecha que ya pasó)."
               : l.vencimiento < hoyPY() ? <span className="font-semibold text-rose-600">Esa fecha ya pasó: el lote entra vencido.</span>
               : "Para otro lote del mismo producto, agregalo de nuevo."}
           </p>

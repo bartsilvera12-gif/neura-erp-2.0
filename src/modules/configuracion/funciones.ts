@@ -64,8 +64,19 @@ export const MODULOS_APAGADOS_RUBRO: Record<Exclude<Rubro, "personalizado">, Mod
   neura: [],
 };
 
+/**
+ * ERP local (Zentra Desktop, sin internet): lo que depende de internet no se ofrece. Solo aplica
+ * cuando la app se compila con NEXT_PUBLIC_NEURA_LOCAL=1; en la nube no cambia nada.
+ *   · CRM Funnel y Omnicanal (módulos enteros) · Pedidos de WhatsApp (pantalla de Caja).
+ */
+const ES_LOCAL = process.env.NEXT_PUBLIC_NEURA_LOCAL === "1";
+const MODULOS_SOLO_NUBE = ["crm", "conversaciones"];
+const PANTALLAS_SOLO_NUBE = ["/caja/pedidos-whatsapp"];
+const soloNube = (moduloId: string, href?: string) => ES_LOCAL && (MODULOS_SOLO_NUBE.includes(moduloId) || (!!href && PANTALLAS_SOLO_NUBE.includes(href)));
+
 /** ¿El módulo del menú (id de module.ts) está apagado? */
 export function moduloApagado(moduloId: string, f: Funciones | null | undefined): boolean {
+  if (soloNube(moduloId)) return true;
   const ap = f?.modulos_apagados;
   if (!ap?.length) return false;
   return MODULOS_RUBRO.some((m) => ap.includes(m.id) && m.modulos.includes(moduloId));
@@ -73,6 +84,7 @@ export function moduloApagado(moduloId: string, f: Funciones | null | undefined)
 
 /** ¿La pantalla está apagada (por su módulo o por ella misma)? */
 export function pantallaApagada(moduloId: string, href: string, f: Funciones | null | undefined): boolean {
+  if (soloNube(moduloId, href)) return true;
   const ap = f?.modulos_apagados;
   if (!ap?.length) return false;
   return MODULOS_RUBRO.some((m) => ap.includes(m.id) && (m.modulos.includes(moduloId) || !!m.pantallas?.includes(href)));

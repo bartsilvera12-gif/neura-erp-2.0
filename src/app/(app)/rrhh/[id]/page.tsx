@@ -28,10 +28,24 @@ const HORAS = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).
 const opcionesHora = (v: string | null | undefined): [string, string][] =>
   [["", "Sin hora"], ...[...new Set([...HORAS, ...(v ? [v.slice(0, 5)] : [])])].sort().map((h): [string, string] => [h, h])];
 const DIAS: [number, string][] = [[1, "Lu"], [2, "Ma"], [3, "Mi"], [4, "Ju"], [5, "Vi"], [6, "Sá"], [7, "Do"]];
+const DIAS_LARGOS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+type HorarioDia = Record<string, { entrada: string; salida: string }>;
+/** Receta 183: horario por día tal como lo usa el formulario (horas "HH:mm", sin días vacíos). */
+function horarioPorDia(h: Legajo["horario_por_dia"]): HorarioDia {
+  const out: HorarioDia = {};
+  for (const [dia, v] of Object.entries(h ?? {})) {
+    const entrada = v?.entrada?.slice(0, 5) ?? "", salida = v?.salida?.slice(0, 5) ?? "";
+    if (entrada || salida) out[dia] = { entrada, salida };
+  }
+  return out;
+}
+/** Horas para un día puntual: vacío = usa el horario habitual. */
+const opcionesHoraDia = (v: string, habitual: string | null | undefined): [string, string][] =>
+  [["", habitual ? `Habitual (${habitual})` : "Habitual"], ...opcionesHora(v).slice(1)];
 
 const accion = (id: string, body: object) => apiFetch(`/api/rrhh/${id}`, { method: "POST", body: JSON.stringify(body) });
 
-type Form = Omit<Legajo, "fecha_ingreso"> & { fecha_ingreso: string; nombres: string; apellidos: string; ci: string; telefono: string; motivo_salario: string; perfil_id: string; sucursal_id: string };
+type Form = Omit<Legajo, "fecha_ingreso" | "horario_por_dia"> & { horario_por_dia: HorarioDia; fecha_ingreso: string; nombres: string; apellidos: string; ci: string; telefono: string; motivo_salario: string; perfil_id: string; sucursal_id: string };
 
 function armarForm(f: FichaRrhh): Form {
   const l = f.legajo;
@@ -41,6 +55,7 @@ function armarForm(f: FichaRrhh): Form {
     emergencia_nombre: l?.emergencia_nombre ?? "", emergencia_telefono: l?.emergencia_telefono ?? "", fecha_ingreso: l?.fecha_ingreso ?? "", fecha_egreso: l?.fecha_egreso ?? "",
     tipo_salario: l?.tipo_salario ?? "mensualero", salario: Number(l?.salario ?? 0), aporta_ips: l?.aporta_ips ?? true, comisiona: l?.comisiona ?? true, area: l?.area ?? "",
     horario_dias: l?.horario_dias ?? [1, 2, 3, 4, 5, 6], horario_entrada: l?.horario_entrada?.slice(0, 5) ?? "", horario_salida: l?.horario_salida?.slice(0, 5) ?? "", horario_nota: l?.horario_nota ?? "",
+    horario_por_dia: horarioPorDia(l?.horario_por_dia),
     motivo_salario: "", perfil_id: f.usuario.perfil_id ?? "", sucursal_id: f.usuario.sucursal_id ?? "",
   };
 }
@@ -52,6 +67,14 @@ function Datos({ ficha, onGuardado }: { ficha: FichaRrhh; onGuardado: () => void
   const [listo, setListo] = useState(false);
   const puedeAcceso = usePermiso("administrar_usuarios");
   const set = <K extends keyof Form>(k: K, v: Form[K]) => { setF((x) => ({ ...x, [k]: v })); setListo(false); };
+  // Receta 183: "Horario distinto algún día" (prendido si ya hay alguno cargado).
+  const [porDia, setPorDia] = useState(() => Object.keys(armarForm(ficha).horario_por_dia).length > 0);
+  const setHoraDia = (dia: number, campo: "entrada" | "salida", v: string) => {
+    const actual = f.horario_por_dia[dia] ?? { entrada: "", salida: "" };
+    const nuevo = { ...actual, [campo]: v };
+    const resto = Object.fromEntries(Object.entries(f.horario_por_dia).filter(([k]) => k !== String(dia)));
+    set("horario_por_dia", nuevo.entrada || nuevo.salida ? { ...resto, [dia]: nuevo } : resto);
+  };
   const cambiaSalario = !!ficha.legajo && Number(ficha.legajo.salario) !== f.salario;
   const texto = (k: "nombres" | "apellidos" | "ci" | "telefono" | "direccion" | "emergencia_nombre" | "emergencia_telefono" | "area" | "horario_nota") => (
     <input className={INPUT} value={f[k] ?? ""} onChange={(e) => set(k, e.target.value)} />
@@ -61,6 +84,8 @@ function Datos({ ficha, onGuardado }: { ficha: FichaRrhh; onGuardado: () => void
     setBusy(true);
     setError(null);
     const { perfil_id, sucursal_id, ...sinAcceso } = f;
+    // Solo los días que trabaja llevan horario propio.
+    sinAcceso.horario_por_dia = porDia ? Object.fromEntries(Object.entries(f.horario_por_dia).filter(([k]) => f.horario_dias.includes(Number(k)))) : {};
     const cambio = perfil_id !== (ficha.usuario.perfil_id ?? "") || sucursal_id !== (ficha.usuario.sucursal_id ?? "");
     const acceso = cambio ? { perfil_id, sucursal_id: sucursal_id || null } : undefined;
     try {
@@ -147,6 +172,28 @@ function Datos({ ficha, onGuardado }: { ficha: FichaRrhh; onGuardado: () => void
               <Campo label="Salida"><Select block etiqueta="Salida" value={f.horario_salida ?? ""} onChange={(v) => set("horario_salida", v)} options={opcionesHora(f.horario_salida)} /></Campo>
               <Campo label="Nota">{texto("horario_nota")}</Campo>
             </div>
+          </div>
+          <div className="mt-4 border-t border-slate-100 pt-3">
+            <Interruptor valor={porDia} onChange={(v) => { setPorDia(v); if (!v) set("horario_por_dia", {}); else setListo(false); }} label="Horario distinto algún día" ayuda="Por ejemplo, los sábados hasta las 12." />
+            {porDia ? (
+              f.horario_dias.length === 0 ? <p className="mt-2 text-xs text-slate-500">Marcá arriba los días que trabaja.</p> : (
+                <div className="mt-3 space-y-2">
+                  <p className="text-xs text-slate-500">Cambiá solo los días que no siguen el horario habitual; el resto queda igual.</p>
+                  {DIAS.filter(([n]) => f.horario_dias.includes(n)).map(([n]) => {
+                    const h = f.horario_por_dia[n] ?? { entrada: "", salida: "" };
+                    const distinto = !!(h.entrada || h.salida);
+                    return (
+                      <div key={n} className="grid items-center gap-2 sm:grid-cols-[110px_160px_160px_1fr]">
+                        <span className={`text-sm ${distinto ? "font-semibold text-slate-900" : "text-slate-600"}`}>{DIAS_LARGOS[n - 1]}</span>
+                        <Select block etiqueta={`Entrada del ${DIAS_LARGOS[n - 1].toLowerCase()}`} value={h.entrada} onChange={(v) => setHoraDia(n, "entrada", v)} options={opcionesHoraDia(h.entrada, f.horario_entrada)} />
+                        <Select block etiqueta={`Salida del ${DIAS_LARGOS[n - 1].toLowerCase()}`} value={h.salida} onChange={(v) => setHoraDia(n, "salida", v)} options={opcionesHoraDia(h.salida, f.horario_salida)} />
+                        {distinto ? <span className="text-xs text-slate-500">{h.entrada || f.horario_entrada || "—"} a {h.salida || f.horario_salida || "—"}</span> : <span className="text-xs text-slate-400">Horario habitual</span>}
+                      </div>
+                    );
+                  })}
+                </div>
+              )
+            ) : null}
           </div>
         </Tarjeta>
       </div>

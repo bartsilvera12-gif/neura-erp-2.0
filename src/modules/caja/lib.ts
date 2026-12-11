@@ -19,6 +19,9 @@ export type Producto = {
   precio_venta: number;
   precio_mayorista: number | null;
   precio_distribuidor: number | null;
+  /** receta 184: desde cuántas unidades se aplica cada lista (null = 10 y 20) */
+  cantidad_minima_mayorista?: number | null;
+  cantidad_minima_distribuidor?: number | null;
   stock_actual: number;
   unidad_medida: string;
   tipo_iva: TipoIva;

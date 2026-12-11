@@ -18,6 +18,7 @@ import { MiniaturaProducto } from "@/modules/compras/partes";
 import { apiFetch } from "@/lib/api/client-fetch";
 import { Select } from "@/components/Select";
 import { SelectorFecha } from "@/components/SelectorFecha";
+import { hoyPY } from "@/lib/fecha/paraguay";
 import { hayVariosDepositos, opcionesDepositos, useDepositos } from "@/modules/inventario/depositos";
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO, ET, INPUT, ModalDocumento, TEAL } from "@/modules/inventario/ui";
 import { cant, gs, numero, unidadCorta } from "@/modules/inventario/recetas";
@@ -265,7 +266,7 @@ export function FabricarModal({ productoInicial, onClose, onHecho }: {
                 </label>
                 <div className="min-w-0">
                   <span className={ET}>Vence *</span>
-                  <SelectorFecha value={vencimiento} onChange={setVencimiento} etiqueta="Vencimiento" className="w-full" claseBoton="h-[42px] w-full rounded-xl px-3" />
+                  <SelectorFecha min={hoyPY()} value={vencimiento} onChange={setVencimiento} etiqueta="Vencimiento" className="w-full" claseBoton="h-[42px] w-full rounded-xl px-3" />
                 </div>
               </div>
             ) : null}

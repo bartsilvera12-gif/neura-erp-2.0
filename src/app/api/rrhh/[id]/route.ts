@@ -38,6 +38,11 @@ export const PUT = withTenant(async (ctx, req, input) => {
   }
   const { error } = await ctx.db.rpc("rrhh_guardar_legajo", { p_usuario: id, p: legajo });
   if (error) return errorDb(error, "No se pudo guardar");
+  // Receta 183: horario distinto por día (solo si la pantalla lo mandó).
+  if (legajo.horario_por_dia !== undefined) {
+    const h = await ctx.db.rpc("rrhh_guardar_horario_dia", { p_usuario: id, p: legajo.horario_por_dia });
+    if (h.error) return errorDb(h.error, "Se guardó la ficha, pero no el horario por día");
+  }
   return ok({ guardado: true });
 }, { permiso: "administrar_rrhh", body: guardarLegajo });
 

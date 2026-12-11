@@ -23,15 +23,21 @@ export function ProveedorForm({
   categorias,
   onClose,
   onSaved,
+  nombreInicial,
+  z,
 }: {
   proveedor?: Proveedor | null;
   categorias: CategoriaProveedor[];
   onClose: () => void;
   onSaved: (id: string) => void;
+  /** alta desde un selector: lo que se escribió al buscar */
+  nombreInicial?: string;
+  /** capa del panel (para abrirlo encima de otro formulario) */
+  z?: string;
 }) {
   const editando = !!proveedor;
   const [f, setF] = useState({
-    nombre: proveedor?.nombre ?? "",
+    nombre: proveedor?.nombre ?? nombreInicial ?? "",
     nombre_comercial: proveedor?.nombre_comercial ?? "",
     ruc: proveedor?.ruc ?? "",
     telefono: proveedor?.telefono ?? "",
@@ -93,6 +99,7 @@ export function ProveedorForm({
 
   return (
     <Drawer
+      z={z}
       titulo={editando ? "Editar proveedor" : "Nuevo proveedor"}
       subtitulo={editando ? proveedor!.nombre : "Solo la razón social es obligatoria"}
       onClose={onClose}

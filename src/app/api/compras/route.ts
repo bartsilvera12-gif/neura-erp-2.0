@@ -19,6 +19,7 @@ import { withTenant } from "@/lib/api/with-tenant";
 import { ok, created, fail, ERR } from "@/lib/api/responses";
 import { aplicarBusqueda, paginarConPrimeros, prepararBusqueda, primerosDe, restringirIds, type Primeros } from "@/lib/api/busqueda-servidor";
 import { COLS_COMPRA } from "@/modules/compras/tipos";
+import { hoyPY } from "@/lib/fecha/paraguay";
 
 const RE_FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -134,6 +135,8 @@ export const POST = withTenant(
     // Cada tipo de línea con su permiso (la base lo vuelve a validar).
     if (input.items?.length && !ctx.puede("registrar_compras")) return ERR.sinPermiso("registrar_compras");
     if (input.gastos?.length && !ctx.puede("registrar_gastos")) return ERR.sinPermiso("registrar_gastos");
+    const hoy = hoyPY();
+    if (input.items?.some((i) => i.vencimiento && i.vencimiento < hoy)) return fail("Hay un lote con vencimiento en una fecha pasada: corregilo antes de registrar la compra.", 400);
     const { data, error } = await ctx.db.rpc<{ id: string; numero_control: string; total: number; tipo: string }>("registrar_compra", { p: input });
     // Los mensajes de la función (factura repetida, falta el costo…) son para el usuario.
     if (error) return fail(error.message.replace(/^.*?ERROR:\s*/, ""), 400);

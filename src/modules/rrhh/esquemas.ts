@@ -31,6 +31,8 @@ export const guardarLegajo = z.object({
   horario_entrada: hora,
   horario_salida: hora,
   horario_nota: texto(200),
+  /** receta 183: solo los días con horario distinto al habitual → { "6": { entrada, salida } } */
+  horario_por_dia: z.record(z.string().regex(/^[1-7]$/), z.object({ entrada: hora, salida: hora })).optional(),
   motivo_salario: texto(300),
   // Solo si cambiaron: van por admin_actualizar_usuario.
   acceso: z.object({ perfil_id: z.string().uuid(), sucursal_id: z.string().uuid().nullable() }).optional(),

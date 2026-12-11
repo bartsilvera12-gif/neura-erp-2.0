@@ -10,7 +10,7 @@ import { hoyPY } from "@/lib/fecha/paraguay";
 import { estadoEfectivo, ROLES_PRESUPUESTOS, type EstadoGuardado } from "@/modules/presupuestos/tipos";
 
 const COLS_PROD =
-  "id, nombre, sku, codigo_barras, precio_venta, precio_mayorista, precio_distribuidor, stock_actual, unidad_medida, tipo_iva, controla_stock, imagen_url, descuento_pct, activo, es_vendible";
+  "id, nombre, sku, codigo_barras, precio_venta, precio_mayorista, precio_distribuidor, cantidad_minima_mayorista, cantidad_minima_distribuidor, stock_actual, unidad_medida, tipo_iva, controla_stock, imagen_url, descuento_pct, activo, es_vendible";
 const COLS_CLIENTE =
   "id, nombre, documento, tipo_cliente, razon_social, ruc, telefono, email, direccion, ciudad, condicion_pago, limite_credito, activo";
 

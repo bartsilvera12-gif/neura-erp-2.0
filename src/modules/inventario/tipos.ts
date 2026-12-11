@@ -25,6 +25,9 @@ export type ProductoInventario = {
   precio_venta: number;
   precio_mayorista: number | null;
   precio_distribuidor: number | null;
+  /** receta 184: desde cuántas unidades se aplica cada lista (null = 10 y 20) */
+  cantidad_minima_mayorista?: number | null;
+  cantidad_minima_distribuidor?: number | null;
   descuento_pct: number | null;
   stock_actual: number;
   stock_minimo: number;

@@ -42,6 +42,8 @@ export type Legajo = {
   horario_entrada: string | null;
   horario_salida: string | null;
   horario_nota: string | null;
+  /** receta 183: días con horario distinto al habitual → { "6": { entrada, salida } } */
+  horario_por_dia?: Record<string, { entrada?: string | null; salida?: string | null }> | null;
 };
 
 /** Quién es el contacto de emergencia. */
