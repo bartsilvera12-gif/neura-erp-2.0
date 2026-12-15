@@ -161,7 +161,11 @@ begin
     format($q$select sorteo_ganador_manual(%L, 500, 'urna', null)$q$, v_premio2), 'no está vendido');
   v := sorteo_sortear(v_premio);
   perform pg_temp.ok('Sorteos: el premio digital sale de un número vendido', v->'premios'->0->>'numero_ganador' is not null and v->'premios'->0->>'ganador' is not null, v::text);
-  v := sorteo_ganador_manual(v_premio2, (o3->'numeros'->>0)::integer, 'urna', 'Lo sacó el escribano');
+  -- Ana compró dos números: va el que no salió en el sorteo digital (un número no gana dos premios).
+  v := sorteo_ganador_manual(v_premio2,
+    case when (v->'premios'->0->>'numero_ganador')::integer = (o3->'numeros'->>0)::integer
+         then (o3->'numeros'->>1)::integer else (o3->'numeros'->>0)::integer end,
+    'urna', 'Lo sacó el escribano');
   perform pg_temp.ok('Sorteos: con todos los premios el sorteo queda sorteado', v->>'estado' = 'sorteado' and (v->>'semilla_revelada')::boolean, v::text);
 
   -- Cualquiera recalcula el ganador digital con la semilla revelada y la lista pública.
