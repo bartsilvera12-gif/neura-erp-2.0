@@ -1,20 +1,20 @@
 /**
- * Pasillos y estantes de cada depósito (Inventario › Depósitos). receta 192.
- *   GET  /api/inventario/ubicaciones → [{ id, deposito_id, parent_id, nombre, activo }]
+ * Pasillos y estantes de cada depósito (Inventario › Depósitos). recetas 192 y 193.
+ *   GET  /api/inventario/ubicaciones → { ubicaciones: [{ id, deposito_id, parent_id, nombre, activo, unidades, productos }],
+ *                                        sin_ubicar: [{ deposito_id, unidades, productos }] }
  *        parent_id null = pasillo; con parent_id = estante de ese pasillo.
  *   POST /api/inventario/ubicaciones { id?, deposito_id, parent_id?, nombre, activo? } → { id }
  *        alta / renombrar / desactivar (ADMIN, guardar_ubicacion).
  */
 import { z } from "zod";
 import { withTenant } from "@/lib/api/with-tenant";
-import { ok, ERR } from "@/lib/api/responses";
+import { ok } from "@/lib/api/responses";
 import { falloRpc } from "@/modules/inventario/server/rpc";
 
 export const GET = withTenant(async (ctx) => {
-  const { data, error } = await ctx.db.select("ubicaciones", "id, deposito_id, parent_id, nombre, activo")
-    .order("created_at").order("nombre");
-  if (error) return ERR.server();
-  return ok(data ?? []);
+  const { data, error } = await ctx.db.rpc("ubicaciones_listado", {});
+  if (error) return falloRpc(error);
+  return ok(data ?? { ubicaciones: [], sin_ubicar: [] });
 });
 
 const cuerpo = z.object({
