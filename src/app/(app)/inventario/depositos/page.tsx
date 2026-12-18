@@ -7,10 +7,12 @@
  *   · alta / edición / desactivación (la base no deja desactivar con stock o traslados en
  *     tránsito, ni dejar a una sucursal sin depósito principal)
  *   · en qué sucursal trabaja cada usuario (de ahí sale su depósito por defecto)
+ *   · pasillos y estantes de cada depósito (receta 192): son ubicaciones, el stock sigue siendo
+ *     del depósito (la caja vende de su depósito como siempre)
  */
 import Link from "next/link";
-import { useState } from "react";
-import { Building2, Loader2, MapPin, Pencil, Phone, Plus, Star, Users, Warehouse } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Building2, Loader2, MapPin, Pencil, Phone, Plus, Rows3, Star, Users, Warehouse } from "lucide-react";
 import { apiFetch } from "@/lib/api/client-fetch";
 import { useUsuario } from "@/lib/sesion/ContextoUsuario";
 import { Select } from "@/components/Select";
@@ -23,10 +25,19 @@ import { cant, gs } from "@/modules/inventario/documentos";
 export default function DepositosPage() {
   const esAdmin = useUsuario()?.rol === "ADMIN";
   const [recarga, setRecarga] = useState(0);
+  // Los depósitos inactivos se ocultan; "Ver inactivos" los muestra (por sucursal).
+  const [verInactivos, setVerInactivos] = useState<Record<string, boolean>>({});
   const { datos, error, cargando } = useDepositos(recarga);
   const [sucursal, setSucursal] = useState<{ abierta: boolean; s: Sucursal | null }>({ abierta: false, s: null });
   const [deposito, setDeposito] = useState<{ abierto: boolean; d: Deposito | null; sucursalId: string }>({ abierto: false, d: null, sucursalId: "" });
   const [asignando, setAsignando] = useState<string | null>(null);
+  const [ubicaciones, setUbicaciones] = useState<Ubicacion[]>([]);
+  const [ubicacion, setUbicacion] = useState<{ abierta: boolean; u: Ubicacion | null; depositoId: string; padre: Ubicacion | null }>({ abierta: false, u: null, depositoId: "", padre: null });
+  useEffect(() => {
+    const ctrl = new AbortController();
+    apiFetch<Ubicacion[]>("/api/inventario/ubicaciones", { signal: ctrl.signal }).then(setUbicaciones).catch(() => {});
+    return () => ctrl.abort();
+  }, [recarga]);
   const [errorUsuario, setErrorUsuario] = useState<string | null>(null);
 
   const refrescar = () => {
@@ -93,8 +104,8 @@ export default function DepositosPage() {
                 </button>
               </div>
               <ul className="divide-y divide-slate-100">
-                {s.depositos.map((d) => (
-                  <li key={d.id} className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 pl-4 pr-2 sm:flex-nowrap sm:py-3 sm:pl-5 sm:pr-3 ${d.activo ? "" : "bg-slate-50/70"}`}>
+                {s.depositos.filter((d) => d.activo || verInactivos[s.id]).map((d) => (
+                  <li key={d.id} className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 pl-4 pr-2 sm:py-3 sm:pl-5 sm:pr-3 ${d.activo ? "" : "bg-slate-50/70"}`}>
                     <div className="flex min-w-0 flex-1 basis-full items-center gap-3 sm:basis-auto">
                       <Warehouse className={`h-4 w-4 shrink-0 ${d.activo ? "text-slate-400" : "text-slate-300"}`} />
                       <div className="min-w-0">
@@ -115,14 +126,27 @@ export default function DepositosPage() {
                         <Pencil className="h-4 w-4" />
                       </button>
                     </div>
+                    {d.activo ? (
+                      <Pasillos ubicaciones={ubicaciones.filter((u) => u.deposito_id === d.id)}
+                        onAgregar={(padre) => setUbicacion({ abierta: true, u: null, depositoId: d.id, padre })}
+                        onEditar={(u, padre) => setUbicacion({ abierta: true, u, depositoId: d.id, padre })} />
+                    ) : null}
                   </li>
                 ))}
               </ul>
-              {s.activa ? (
-                <div className="border-t border-slate-100 px-2 py-1.5 sm:px-5 sm:py-2.5">
-                  <button onClick={() => setDeposito({ abierto: true, d: null, sucursalId: s.id })} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 py-1 text-[13px] font-semibold sm:min-h-0 sm:text-xs text-[var(--brand)] transition hover:bg-[var(--brand-50)]">
-                    <Plus className="h-3.5 w-3.5" /> Agregar depósito
-                  </button>
+              {s.activa || s.depositos.some((d) => !d.activo) ? (
+                <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-2 py-1.5 sm:px-5 sm:py-2.5">
+                  {s.activa ? (
+                    <button onClick={() => setDeposito({ abierto: true, d: null, sucursalId: s.id })} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 py-1 text-[13px] font-semibold sm:min-h-0 sm:text-xs text-[var(--brand)] transition hover:bg-[var(--brand-50)]">
+                      <Plus className="h-3.5 w-3.5" /> Agregar depósito
+                    </button>
+                  ) : <span />}
+                  {s.depositos.some((d) => !d.activo) ? (
+                    <button onClick={() => setVerInactivos((v) => ({ ...v, [s.id]: !v[s.id] }))}
+                      className="inline-flex min-h-11 items-center rounded-lg px-2 py-1 text-[13px] font-medium text-slate-500 transition hover:bg-slate-100 sm:min-h-0 sm:text-xs">
+                      {verInactivos[s.id] ? "Ocultar inactivos" : `Ver inactivos (${s.depositos.filter((d) => !d.activo).length})`}
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
             </section>
@@ -160,6 +184,12 @@ export default function DepositosPage() {
 
       {sucursal.abierta ? (
         <ModalSucursal s={sucursal.s} onClose={() => setSucursal({ abierta: false, s: null })} onGuardado={() => { setSucursal({ abierta: false, s: null }); refrescar(); }} />
+      ) : null}
+      {ubicacion.abierta ? (
+        <ModalUbicacion u={ubicacion.u} depositoId={ubicacion.depositoId} padre={ubicacion.padre}
+          deposito={sucursales.flatMap((x) => x.depositos).find((x) => x.id === ubicacion.depositoId)?.nombre ?? ""}
+          onClose={() => setUbicacion({ abierta: false, u: null, depositoId: "", padre: null })}
+          onGuardado={() => { setUbicacion({ abierta: false, u: null, depositoId: "", padre: null }); setRecarga((k) => k + 1); }} />
       ) : null}
       {deposito.abierto ? (
         <ModalDeposito d={deposito.d} sucursalId={deposito.sucursalId} sucursales={activas}
@@ -337,5 +367,101 @@ function Check({ checked, disabled, onChange, label, detalle }: { checked: boole
         <span className="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all" style={{ left: checked ? 18 : 2 }} />
       </span>
     </button>
+  );
+}
+
+/** Pasillo (parent_id null) o estante (parent_id = su pasillo) de un depósito. */
+type Ubicacion = { id: string; deposito_id: string; parent_id: string | null; nombre: string; activo: boolean };
+
+/** Pasillos del depósito, cada uno con sus estantes. Tocar uno lo edita; "+" agrega. */
+function Pasillos({ ubicaciones, onAgregar, onEditar }: {
+  ubicaciones: Ubicacion[]; onAgregar: (padre: Ubicacion | null) => void; onEditar: (u: Ubicacion, padre: Ubicacion | null) => void;
+}) {
+  const pasillos = ubicaciones.filter((u) => !u.parent_id);
+  const chip = "inline-flex min-h-8 items-center rounded-md border px-2 py-0.5 text-[12px] font-medium transition";
+  return (
+    <div className="basis-full space-y-1.5 pl-7 pb-1">
+      {pasillos.map((p) => (
+        <div key={p.id} className="flex flex-wrap items-center gap-1.5">
+          <button type="button" onClick={() => onEditar(p, null)} title="Editar pasillo"
+            className={`${chip} gap-1 ${p.activo ? "border-slate-300 bg-white text-slate-700 hover:border-[var(--brand)]" : "border-dashed border-slate-200 text-slate-400 line-through"}`}>
+            <Rows3 className="h-3 w-3" /> Pasillo {p.nombre}
+          </button>
+          <span className="text-slate-300">›</span>
+          {ubicaciones.filter((e) => e.parent_id === p.id).map((e) => (
+            <button key={e.id} type="button" onClick={() => onEditar(e, p)} title="Editar estante"
+              className={`${chip} ${e.activo ? "border-slate-200 bg-slate-50 text-slate-600 hover:border-[var(--brand)]" : "border-dashed border-slate-200 text-slate-400 line-through"}`}>
+              Estante {e.nombre}
+            </button>
+          ))}
+          {p.activo ? (
+            <button type="button" onClick={() => onAgregar(p)} className={`${chip} gap-0.5 border-transparent text-[var(--brand)] hover:bg-[var(--brand-50)]`}>
+              <Plus className="h-3 w-3" /> Estante
+            </button>
+          ) : null}
+        </div>
+      ))}
+      <button type="button" onClick={() => onAgregar(null)} className={`${chip} gap-0.5 border-transparent px-1 text-[var(--brand)] hover:bg-[var(--brand-50)]`}>
+        <Plus className="h-3 w-3" /> Agregar pasillo
+      </button>
+    </div>
+  );
+}
+
+function ModalUbicacion({ u, depositoId, padre, deposito, onClose, onGuardado }: {
+  u: Ubicacion | null; depositoId: string; padre: Ubicacion | null; deposito: string; onClose: () => void; onGuardado: () => void;
+}) {
+  const esEstante = !!padre;
+  const que = esEstante ? "estante" : "pasillo";
+  const [nombre, setNombre] = useState(u?.nombre ?? "");
+  const [activo, setActivo] = useState(u?.activo ?? true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function guardar(e: React.FormEvent) {
+    e.preventDefault();
+    if (!nombre.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiFetch("/api/inventario/ubicaciones", {
+        method: "POST",
+        body: JSON.stringify({ id: u?.id ?? null, deposito_id: depositoId, parent_id: padre?.id ?? null, nombre: nombre.trim(), activo }),
+      });
+      onGuardado();
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ModalDocumento titulo={u ? `Editar ${que}` : `Nuevo ${que}`}
+      subtitulo={esEstante ? `${deposito} › Pasillo ${padre!.nombre}` : deposito} ancho="max-w-md" onClose={busy ? undefined : onClose}
+      footer={
+        <>
+          <button type="button" onClick={onClose} disabled={busy} className={`${BOTON_SECUNDARIO} max-sm:flex-1`}>Cancelar</button>
+          <button type="submit" form="form-ubicacion" disabled={busy || !nombre.trim()} className={`${BOTON_PRIMARIO} max-sm:flex-1`} style={{ backgroundColor: TEAL }}>
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} {u ? "Guardar cambios" : `Crear ${que}`}
+          </button>
+        </>
+      }>
+      <form id="form-ubicacion" onSubmit={guardar} className="space-y-4">
+        <label className="block">
+          <span className={ET}>{esEstante ? "Estante" : "Pasillo"} *</span>
+          <input autoFocus value={nombre} onChange={(e) => setNombre(e.target.value.toUpperCase().slice(0, 20))} maxLength={20}
+            placeholder={esEstante ? "Ej. 1, A, Arriba" : "Ej. 1, 2, A"} className={INPUT} />
+          <span className="mt-1 block text-[11px] text-slate-400">
+            Solo el número o la letra: se muestra como &quot;{esEstante ? "Estante" : "Pasillo"} {nombre.trim() || "1"}&quot;.
+          </span>
+        </label>
+        {u ? <Check checked={activo} onChange={setActivo} label="Activo"
+          detalle={esEstante ? "Inactivo deja de aparecer en la lista." : "Inactivo deja de aparecer en la lista, con sus estantes."} /> : null}
+        <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+          Es una ubicación dentro del depósito: el stock sigue siendo del depósito, así la caja lo vende normal.
+        </p>
+        {error ? <p className="rounded-lg bg-rose-50 p-2.5 text-xs text-rose-700">{error}</p> : null}
+      </form>
+    </ModalDocumento>
   );
 }
