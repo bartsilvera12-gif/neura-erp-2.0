@@ -61,11 +61,16 @@ const TODOS: Modulo[] = [
   // ...
 ];
 
+/** Sub-pantallas que este cliente no usa (cliente.config `pantallasOcultas`). */
+const OCULTAS = new Set(clienteConfig.pantallasOcultas ?? []);
+
 export function modulosActivos(rol?: string): Modulo[] {
   return TODOS.filter(
     (m) =>
       clienteConfig.modulos.includes(m.id) &&
       (!m.roles || !rol || m.roles.includes(rol)),
+  ).map((m) =>
+    m.children?.some((c) => OCULTAS.has(c.href)) ? { ...m, children: m.children.filter((c) => !OCULTAS.has(c.href)) } : m,
   ).map((m) =>
     // Sub-pantallas con roles (ej. Clientes › Tipificaciones, sólo ADMIN).
     m.children?.some((c) => c.roles)
@@ -213,6 +218,7 @@ export function hrefsDeModulo(id: string): string[] {
 export function perfilVePantalla(p: Pantalla, rol: string | undefined, perfil: PerfilSesion | null | undefined, funciones?: Funciones | null): boolean {
   if (!pantallaConFuncionVisible(p.funcion, funciones)) return false;
   if (pantallaApagada(p.moduloId, p.href, funciones)) return false; // receta 138
+  if (OCULTAS.has(p.href)) return false; // cliente.config: pantallas que este cliente no usa
   if (p.niveles?.length && (!rol || !p.niveles.includes(rol))) return false;
   if (!perfil) return true; // sin perfil (servidor viejo): como antes, solo por rol
   if (p.permiso && !perfil.todo && !perfil.permisos.includes(p.permiso)) return false;

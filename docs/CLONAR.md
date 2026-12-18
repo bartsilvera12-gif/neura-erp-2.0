@@ -100,6 +100,10 @@ Escribe `src/cliente.config.ts` (nombre, dominio, color, módulos, logo) y `.env
 `APP_URL` y `MENU_PUBLIC_URL` con https, y una `SIFEN_SECRETS_KEY` nueva solo de este cliente).
 Rechaza `erp_demo`. Sin `--modulos` activa todos (es lo que usamos: el rubro va en el paso 5).
 
+Omnicanal sale **simple** por defecto (`--omnicanal simple`): WhatsApp por QR atendido por personas, sin
+bot vendedor ni respuestas rápidas, y el botón **Nuevo mensaje** aparece solo cuando hay un WhatsApp por
+QR activo en Omnicanal › Canales. Para el rubro Sorteos el formulario pasa `--omnicanal completo` (con el bot).
+
 ## 3. Armar la base
 
 ```bash

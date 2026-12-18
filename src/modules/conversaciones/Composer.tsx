@@ -12,12 +12,17 @@
  * texto vacío, el micrófono; todo a 44 px. En celular emojis, respuestas y plantillas se abren
  * en hoja inferior (sobre el teclado). Con el chat ancho, igual que siempre.
  */
+import { borradores } from "@/modules/conversaciones/borradores";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { File as FileGenerico, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, Lock, Mic, Paperclip, Presentation, Plus, SendHorizontal, Smile, Square, Trash2, X, Zap } from "lucide-react";
 import { HojaInferior } from "@/components/HojaInferior";
 import { MenuAcciones, type ItemMenu } from "@/components/MenuAcciones";
 import { useEsMovil, useEsTactil } from "@/lib/ui/responsive";
 import { buscar } from "@/lib/busqueda";
+import { clienteConfig } from "@/cliente.config";
+
+/** Omnicanal simple (WhatsApp por QR): sin plantillas ni respuestas rápidas. */
+const SIMPLE = clienteConfig.omnicanalSimple === true;
 import {
   MAX_ADJUNTO_BYTES, previewMensaje, rellenarPlantilla, tamanoLegible, variablesDePlantilla, ventanaAbierta,
   type FilaBandeja, type Mensaje, type Plantilla, type RespuestaRapida,
@@ -31,7 +36,6 @@ const EMOJI_GRUPOS: { grupo: string; items: string[] }[] = [
 ];
 
 const MAX_GRABACION_S = 10 * 60;
-const borradores = new Map<string, string>();
 const tiempo = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 const botonIcono = (activo: boolean, alerta = false) =>
@@ -97,7 +101,7 @@ export function Composer(p: ComposerProps) {
   // ── Respuestas rápidas con "/" ─────────────────────────────────────────────
   const [qrBusca, setQrBusca] = useState("");
   const [qrIdx, setQrIdx] = useState(0);
-  const barra = !modoNota && /^\/[^\s\n]*$/.test(texto);
+  const barra = !SIMPLE && !modoNota && /^\/[^\s\n]*$/.test(texto);
   const filtroQr = barra ? texto.slice(1) : qrBusca;
   // búsqueda inteligente: el atajo exacto primero, después por relevancia en atajo y texto
   const respuestasFiltradas = useMemo(
@@ -255,20 +259,22 @@ export function Composer(p: ComposerProps) {
     ...(!(bloqueado || modoNota || voz.grabando)
       ? [{ etiqueta: "Adjuntar archivo", icono: <Paperclip className="h-4 w-4" />, onClick: () => archivoRef.current?.click() }]
       : []),
-    {
-      etiqueta: !ventana ? "Recontactar con plantilla" : "Enviar plantilla",
-      icono: <FileText className="h-4 w-4" />,
-      onClick: () => setPanel("plantillas"),
-      tono: !ventana ? ("peligro" as const) : undefined,
-    },
-    {
-      etiqueta: "Respuestas rápidas",
-      icono: <Zap className="h-4 w-4" />,
-      onClick: () => {
-        setQrBusca("");
-        setPanel("respuestas");
+    ...(SIMPLE ? [] : [
+      {
+        etiqueta: !ventana ? "Recontactar con plantilla" : "Enviar plantilla",
+        icono: <FileText className="h-4 w-4" />,
+        onClick: () => setPanel("plantillas"),
+        tono: !ventana ? ("peligro" as const) : undefined,
       },
-    },
+      {
+        etiqueta: "Respuestas rápidas",
+        icono: <Zap className="h-4 w-4" />,
+        onClick: () => {
+          setQrBusca("");
+          setPanel("respuestas");
+        },
+      },
+    ]),
     ...(!(voz.grabando || voz.pendiente) ? [{ etiqueta: "Emojis", icono: <Smile className="h-4 w-4" />, onClick: () => setPanel("emoji") }] : []),
     {
       etiqueta: modoNota ? "Volver a escribirle al cliente" : "Nota interna (solo la ve el equipo)",
@@ -372,6 +378,7 @@ export function Composer(p: ComposerProps) {
           <button type="button" disabled={voz.grabando || !!voz.pendiente} onClick={() => setPanel((x) => (x === "emoji" ? null : "emoji"))} className={botonIcono(panel === "emoji")} title="Emojis" aria-label="Insertar emoji">
             <Smile className="h-[18px] w-[18px]" aria-hidden />
           </button>
+          {SIMPLE ? null : (<>
           <button
             type="button"
             onClick={() => {
@@ -393,6 +400,7 @@ export function Composer(p: ComposerProps) {
           >
             <FileText className="h-[18px] w-[18px]" aria-hidden />
           </button>
+          </>)}
           <button
             type="button"
             onClick={() => setModoNota((v) => !v)}
@@ -517,7 +525,9 @@ export function Composer(p: ComposerProps) {
                 ? tactil || esMovil ? "Nota interna (el cliente no la ve)…" : "Nota interna para el equipo (el cliente no la ve)…"
                 : bloqueado
                   ? tactil || esMovil ? "Fuera de las 24 h: usá una plantilla" : "Fuera de la ventana de 24 h: elegí una plantilla"
-                  : tactil || esMovil ? "Mensaje  ( / respuestas rápidas)" : "Escribí un mensaje…  (Enter envía · Shift+Enter salto de línea · / respuestas rápidas)"
+                  : SIMPLE
+                    ? tactil || esMovil ? "Mensaje" : "Escribí un mensaje…  (Enter envía · Shift+Enter salto de línea)"
+                    : tactil || esMovil ? "Mensaje  ( / respuestas rápidas)" : "Escribí un mensaje…  (Enter envía · Shift+Enter salto de línea · / respuestas rápidas)"
             }
             value={texto}
             onChange={(e) => setTexto(e.target.value)}

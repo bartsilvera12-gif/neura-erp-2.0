@@ -5,7 +5,10 @@
  *
  *   node scripts/setup.mjs --cliente "Ferretería República" --schema erp_republica \
  *     --dominio republica.neura.com.py [--color "#1F6F8B"] [--logo ruta/al/logo.webp] \
- *     [--modulos caja,inventario,clientes,...]
+ *     [--modulos caja,inventario,clientes,...] [--omnicanal simple|completo]
+ *
+ * --omnicanal simple (por defecto): Omnicanal sin bot vendedor ni respuestas rápidas; "Nuevo mensaje"
+ * sale solo con un WhatsApp por QR activo. completo: con el bot (rubro Sorteos).
  *
  * Las claves de Supabase salen del .env.local que ya exista (o de --supabase-url / --anon-key /
  * --service-role-key). SIFEN_SECRETS_KEY se genera nueva para cada cliente. No imprime claves.
@@ -29,6 +32,17 @@ if (!cliente) falla("Falta --cliente \"Nombre del cliente\"");
 if (!/^[a-z][a-z0-9_]{1,62}$/.test(schema) || schema === "erp_demo") falla("Schema inválido: minúsculas, empieza con letra, sin espacios y distinto de erp_demo (ej. erp_republica)");
 if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(dominio)) falla("Dominio inválido (ej. republica.neura.com.py)");
 if (!/^#[0-9a-f]{6}$/i.test(color)) falla("Color inválido: #RRGGBB");
+// Omnicanal: "simple" (por defecto) = chat uno a uno por WhatsApp QR, sin bot vendedor ni respuestas
+// rápidas, como Regina Concept y Fabigas; "completo" = con el bot (lo usa el rubro Sorteos).
+const omnicanal = (args.omnicanal ?? "simple").trim().toLowerCase();
+if (!["simple", "completo"].includes(omnicanal)) falla("--omnicanal tiene que ser simple o completo");
+const configOmnicanal = omnicanal === "simple"
+  ? `
+  // Omnicanal simple: WhatsApp por QR atendido por personas, sin bot vendedor ni respuestas rápidas.
+  // "Nuevo mensaje" aparece solo cuando hay un WhatsApp por QR activo en Omnicanal › Canales.
+  pantallasOcultas: ["/conversaciones/bot-vendedor", "/conversaciones/bot-vendedor/flujo"],
+  omnicanalSimple: true,`
+  : "";
 
 const modulos = args.modulos ? args.modulos.split(",").map((m) => m.trim()).filter(Boolean) : MODULOS;
 const desconocidos = modulos.filter((m) => !MODULOS.includes(m));
@@ -56,7 +70,7 @@ export const clienteConfig: ClienteConfig = {
   nombre: ${esc(cliente)},
   dominio: ${esc(dominio)},
   color: ${esc(color)},
-  modulos: ${esc(modulos).replace(/","/g, '", "')}, // ids de módulos activos${logo ? `\n  logo: ${esc(logo)},` : ""}
+  modulos: ${esc(modulos).replace(/","/g, '", "')}, // ids de módulos activos${logo ? `\n  logo: ${esc(logo)},` : ""}${configOmnicanal}
 };
 `);
 
@@ -88,6 +102,6 @@ SIFEN_SECRETS_KEY=${claveSifen}
 `);
 
 console.log(`Listo para ${cliente}:
-  src/cliente.config.ts  nombre, dominio, color, ${modulos.length} módulos${logo ? ", logo" : " (logo de Zentra)"}
+  src/cliente.config.ts  nombre, dominio, color, ${modulos.length} módulos${logo ? ", logo" : " (logo de Zentra)"}, Omnicanal ${omnicanal}
   .env.local             schema ${schema} y una SIFEN_SECRETS_KEY nueva
 Sigue: npm run provision -- --schema ${schema} --ssh <servidor>`);

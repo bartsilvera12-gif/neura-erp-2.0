@@ -82,8 +82,12 @@ export type ClienteConfig = {
   color: string;
   /** ids de los módulos activos para este cliente */
   modulos: string[];
+  /** Sub-pantallas (href) que este cliente no usa: no salen en el menú, los paneles ni el buscador, y no se abren por URL. */
+  pantallasOcultas?: string[];
   /** logo del login y del menú, en /public (lo copia setup.mjs). Sin logo: el de Zentra. */
   logo?: string;
   /** Título de la pestaña del navegador (document.title). Sin esto: "Neura ERP". */
   nombreApp?: string;
+  /** Omnicanal solo para chatear uno a uno (WhatsApp por QR): sin la bandeja del bot, plantillas ni respuestas rápidas. */
+  omnicanalSimple?: boolean;
 };

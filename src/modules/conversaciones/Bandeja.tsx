@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
-import { Bot, CheckCircle2, FlaskConical, Headset, MessagesSquare, MoreHorizontal, Zap } from "lucide-react";
+import { Bot, CheckCircle2, FlaskConical, Headset, MessageSquarePlus, MessagesSquare, MoreHorizontal, Zap } from "lucide-react";
 import { BarraFiltros } from "@/components/EncabezadoPagina";
 import { MenuAcciones } from "@/components/MenuAcciones";
 import { Select } from "@/components/Select";
@@ -33,7 +33,13 @@ import { PanelChat } from "@/modules/conversaciones/PanelChat";
 import { Girando, tabClass } from "@/modules/conversaciones/ui";
 import { usePresencia } from "@/modules/conversaciones/presencia";
 import { SelectorEstado, VolverOmnicanal } from "@/modules/conversaciones/ui-supervision";
+import { clienteConfig } from "@/cliente.config";
+import { useWhatsappOmnicanal } from "@/modules/conversaciones/abrir-whatsapp";
 
+/** Cliente con Omnicanal simple (WhatsApp por QR): sin la pestaña del bot ni respuestas rápidas. */
+const SIMPLE = clienteConfig.omnicanalSimple === true;
+
+const ModalNuevoMensaje = dynamic(() => import("@/modules/conversaciones/ModalNuevoMensaje").then((m) => m.ModalNuevoMensaje), { ssr: false });
 const ModalRespuestas = dynamic(() => import("@/modules/conversaciones/ModalRespuestas").then((m) => m.ModalRespuestas), { ssr: false });
 const ModalSimular = dynamic(() => import("@/modules/conversaciones/ModalSimular").then((m) => m.ModalSimular), { ssr: false });
 
@@ -63,13 +69,15 @@ export function Bandeja() {
   const [canal, setCanal] = useState("");
   const [asesor, setAsesor] = useState("");
   const [cola, setCola] = useState("");
-  const [modal, setModal] = useState<null | "respuestas" | "simular">(null);
+  const [modal, setModal] = useState<null | "respuestas" | "simular" | "nuevo">(null);
+  // "Nuevo mensaje" solo con un WhatsApp por QR prendido (por QR se puede escribir primero).
+  const waQr = useWhatsappOmnicanal();
   const [aviso, setAviso] = useState<{ texto: string; tono: "ok" | "error" } | null>(null);
 
   useEffect(() => {
     try {
       const v = localStorage.getItem(CLAVE_VISTA);
-      if (esVista(v)) setVista(v);
+      if (esVista(v) && !(SIMPLE && v === "bot")) setVista(v);
     } catch {
       /* sin storage */
     }
@@ -193,6 +201,7 @@ export function Bandeja() {
           búsqueda a lo ancho y canal/asesor en "Filtros"; el estado y el resto a la derecha). */}
       <div className="flex min-w-0 shrink-0 flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
         {/* Quién atiende: los asesores (con sus pestañas) o el bot. */}
+        {SIMPLE ? null : (
         <div role="tablist" aria-label="Quién atiende" className="flex shrink-0 rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
           {([
             { id: "asesores", label: "Asesores", icono: Headset, n: nAsesores, activo: !conBot, alerta: b.contadores.mias_no_leidas > 0,
@@ -219,6 +228,7 @@ export function Bandeja() {
             </button>
           ))}
         </div>
+        )}
         {conBot ? null : (
         <ScrollHorizontal
           role="tablist"
@@ -279,14 +289,27 @@ export function Bandeja() {
           }
           extra={
             <>
+              {/* Solo con un WhatsApp por QR activo: es el único canal en el que se puede escribir primero. */}
+              {waQr.activo ? (
+                <button
+                  type="button"
+                  onClick={() => setModal("nuevo")}
+                  title="Escribirle a un número nuevo"
+                  aria-label="Nuevo mensaje"
+                  className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--brand)] text-xs font-semibold text-white shadow-sm hover:opacity-90 ${chatEncima ? "h-11 w-11" : "px-3 py-2"}`}
+                >
+                  <MessageSquarePlus className={chatEncima ? "h-5 w-5" : "h-3.5 w-3.5"} aria-hidden />
+                  {chatEncima ? null : "Nuevo mensaje"}
+                </button>
+              ) : null}
               <SelectorEstado estado={presencia.estado} error={presencia.error} onCambiar={(e) => void presencia.cambiar(e)} compacto={chatEncima} />
-              {opciones?.es_admin ? (
+              {opciones?.es_admin && (!SIMPLE || opciones.canales.some((c) => c.proveedor === "simulador" && c.activo)) ? (
                 chatEncima ? (
                   <MenuAcciones
                     etiqueta="Más opciones de la bandeja"
                     className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm"
                     items={[
-                      { etiqueta: "Respuestas rápidas", icono: <Zap className="h-4 w-4" />, onClick: () => setModal("respuestas") },
+                      ...(SIMPLE ? [] : [{ etiqueta: "Respuestas rápidas", icono: <Zap className="h-4 w-4" />, onClick: () => setModal("respuestas") }]),
                       ...(opciones.canales.some((c) => c.proveedor === "simulador" && c.activo)
                         ? [{ etiqueta: "Simular entrante", icono: <FlaskConical className="h-4 w-4" />, onClick: () => setModal("simular") }]
                         : []),
@@ -296,9 +319,9 @@ export function Bandeja() {
                   </MenuAcciones>
                 ) : (
                   <>
-                    <button type="button" onClick={() => setModal("respuestas")} title="Respuestas rápidas" className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-600 shadow-sm hover:border-[var(--brand-400)]/60 hover:text-[var(--brand)]">
+                    {SIMPLE ? null : <button type="button" onClick={() => setModal("respuestas")} title="Respuestas rápidas" className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-600 shadow-sm hover:border-[var(--brand-400)]/60 hover:text-[var(--brand)]">
                       <Zap className="h-3.5 w-3.5" /> Respuestas
-                    </button>
+                    </button>}
                     {opciones.canales.some((c) => c.proveedor === "simulador" && c.activo) ? (
                       <button type="button" onClick={() => setModal("simular")} title="Simular un mensaje entrante (canal simulador)" className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-dashed border-violet-300 bg-violet-50 px-2.5 py-2 text-xs font-semibold text-violet-700 hover:bg-violet-100">
                         <FlaskConical className="h-3.5 w-3.5" /> Simular entrante
@@ -454,6 +477,17 @@ export function Bandeja() {
               olvidarOpciones();
               pedirOpciones(true).then(setOpciones).catch(() => {});
             }
+          }}
+        />
+      ) : null}
+      {modal === "nuevo" ? (
+        <ModalNuevoMensaje
+          onCerrar={() => setModal(null)}
+          onListo={(id) => {
+            setModal(null);
+            setVista("mias");
+            b.recargar();
+            abrir(id);
           }}
         />
       ) : null}

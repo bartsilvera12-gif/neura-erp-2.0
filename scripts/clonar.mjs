@@ -161,6 +161,8 @@ async function clonar(d, enviar) {
     // Rubro Sorteos: sin Caja ni Finanzas (no los usan); el Inicio pasa a ser el de los sorteos.
     const modulos = d.rubro === "sorteos" ? MODULOS.filter((m) => !SIN_EN_SORTEOS.includes(m)) : MODULOS;
     const args = ["--cliente", d.nombre.trim(), "--schema", d.schema, "--dominio", d.dominio, "--color", d.color, "--modulos", modulos.join(",")];
+    // Omnicanal simple (sin bot, como Regina Concept) para todos menos Sorteos, que usa el bot vendedor.
+    args.push("--omnicanal", d.rubro === "sorteos" ? "completo" : "simple");
     if (d.logo) {
       const ext = { "image/webp": ".webp", "image/png": ".png", "image/svg+xml": ".svg", "image/jpeg": ".jpg" }[d.logo.data.slice(5, d.logo.data.indexOf(";"))];
       const tmp = join(mkdtempSync(join(tmpdir(), "clonar-")), `logo${ext}`);
