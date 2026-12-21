@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChefHat, History, ImagePlus, Loader2, Plus, Wand2, X } from "lucide-react";
+import { ChefHat, History, ImagePlus, Loader2, Plus, Printer, Wand2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api/client-fetch";
 import { clienteConfig } from "@/cliente.config";
 import { Drawer } from "@/components/Drawer";
@@ -26,6 +26,7 @@ import { SelectorFecha } from "@/components/SelectorFecha";
 import { CANTIDAD_DISTRIBUIDOR_DEFECTO, CANTIDAD_MAYORISTA_DEFECTO } from "@/modules/inventario/precios";
 import { useEstaciones } from "@/modules/mesas/useEstaciones";
 import { nombreEstacion } from "@/modules/mesas/tipos";
+import { hojaEtiquetas, problemaCodigo } from "@/modules/inventario/etiquetas";
 
 const BRAND = clienteConfig.color;
 const INPUT =
@@ -147,6 +148,7 @@ export function ProductoForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [generando, setGenerando] = useState<"" | "sku" | "barras">("");
+  const [imprimirCodigo, setImprimirCodigo] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   // Fuera de Inventario nadie le pasa las categorías: las trae (cacheadas).
   const [cats, setCats] = useState<Categoria[]>(categorias);
@@ -389,7 +391,15 @@ export function ProductoForm({
               <div className="flex gap-2">
                 <input enterKeyHint="next" autoComplete="off" value={f.codigo_barras} onChange={(e) => set("codigo_barras", e.target.value)} className={`${INPUT} min-w-0 tabular-nums`} placeholder="Escaneá el código o tocá Generar" aria-label="Código de barras" />
                 <BotonGenerar onClick={() => generar("barras")} cargando={generando === "barras"} />
+                <button type="button" onClick={() => setImprimirCodigo(true)} disabled={!f.codigo_barras.trim()}
+                  title={f.codigo_barras.trim() ? "Imprimir etiquetas con el código de barras" : "Cargá o generá un código para imprimirlo"}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-40 max-sm:min-h-11 max-sm:px-3">
+                  <Printer className="h-4 w-4" /><span className="max-sm:sr-only">Imprimir</span>
+                </button>
               </div>
+              {imprimirCodigo ? (
+                <ModalImprimirCodigo nombre={f.nombre} codigo={f.codigo_barras} precio={esMP ? 0 : f.precio_venta} onClose={() => setImprimirCodigo(false)} />
+              ) : null}
               <p className="mt-1 text-[11px] text-slate-400">
                 {/^2\d{12}$/.test(f.codigo_barras)
                   ? "Código propio del local: se puede escanear e imprimir en etiquetas."
@@ -690,6 +700,62 @@ export function ProductoForm({
 }
 
 /** Botón "Generar" pegado al campo, con texto: el usuario ve qué hace sin adivinar. */
+/** Cuántas etiquetas y si van con precio; abre la hoja lista para imprimir. */
+function ModalImprimirCodigo({ nombre, codigo, precio, onClose }: { nombre: string; codigo: string; precio: number; onClose: () => void }) {
+  const [cantidad, setCantidad] = useState("1");
+  const [conPrecio, setConPrecio] = useState(precio > 0);
+  const [error, setError] = useState<string | null>(problemaCodigo(codigo));
+  function imprimir() {
+    const p = problemaCodigo(codigo);
+    if (p) return setError(p);
+    const n = Math.max(1, Math.min(500, Number.parseInt(cantidad, 10) || 1));
+    // La ventana se abre dentro del click para que el navegador no la bloquee.
+    const w = window.open("", "_blank");
+    if (!w) return setError("El navegador bloqueó la ventana de impresión: permití las ventanas emergentes para este sitio.");
+    w.document.open();
+    w.document.write(hojaEtiquetas({ nombre, codigo, precio: conPrecio ? precio : null }, n));
+    w.document.close();
+    onClose();
+  }
+  return (
+    <CapaModal onClose={onClose} z="z-[140]">
+      <div role="dialog" aria-modal="true" aria-label="Imprimir código de barras" onClick={(e) => e.stopPropagation()}
+        className={`flex w-full max-w-sm ${ALTO_MAX_MODAL} flex-col overflow-hidden rounded-2xl bg-white shadow-2xl`} style={{ animation: "modal-pop 0.18s cubic-bezier(0.16,1,0.3,1)" }}>
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div className="min-w-0">
+            <h3 className="text-base font-semibold text-slate-900">Imprimir código de barras</h3>
+            <p className="mt-0.5 truncate text-xs text-slate-500">{nombre.trim() || "Producto"} · <span className="tabular-nums">{codigo.trim()}</span></p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Cerrar" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600"><X className="h-5 w-5" /></button>
+        </div>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
+          <label className="block">
+            <span className={ET}>Cantidad de etiquetas</span>
+            <input autoFocus type="number" inputMode="numeric" min={1} max={500} value={cantidad}
+              onChange={(e) => setCantidad(e.target.value.replace(/\D/g, "").slice(0, 3))}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); imprimir(); } }}
+              className={`${INPUT} tabular-nums`} />
+          </label>
+          {precio > 0 ? (
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={conPrecio} onChange={(e) => setConPrecio(e.target.checked)} className="h-4 w-4 rounded border-slate-300" />
+              Con el precio ({gs(precio)})
+            </label>
+          ) : null}
+          <p className="text-[11px] text-slate-400">Etiquetas de 50 × 30 mm. En una impresora común salen en grilla para recortar.</p>
+          {error ? <p role="alert" className="text-xs font-medium text-red-600">{error}</p> : null}
+        </div>
+        <div className="flex shrink-0 justify-end gap-2 border-t border-slate-100 px-5 py-3">
+          <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancelar</button>
+          <button type="button" onClick={imprimir} disabled={!!problemaCodigo(codigo)} className="inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition hover:brightness-95 disabled:opacity-40" style={{ backgroundColor: BRAND }}>
+            <Printer className="h-4 w-4" />Imprimir
+          </button>
+        </div>
+      </div>
+    </CapaModal>
+  );
+}
+
 function BotonGenerar({ onClick, cargando }: { onClick: () => void; cargando: boolean }) {
   return (
     <button type="button" onClick={onClick} disabled={cargando}
