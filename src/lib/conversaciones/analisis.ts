@@ -180,7 +180,7 @@ export async function aplicarSugerencia(empresaId: string, analisisId: string, i
     const { data: cfg } = await db().from("bot_vendedor_config").select("instrucciones").eq("empresa_id", empresaId).maybeSingle();
     const { error } = await db()
       .from("bot_vendedor_config")
-      .upsert({ empresa_id: empresaId, instrucciones: sumar((cfg as { instrucciones: string | null } | null)?.instrucciones ?? null).slice(0, 4000), updated_at: new Date().toISOString(), updated_by: usuarioId });
+      .upsert({ empresa_id: empresaId, instrucciones: sumar((cfg as { instrucciones: string | null } | null)?.instrucciones ?? null).slice(0, 12000), updated_at: new Date().toISOString(), updated_by: usuarioId });
     if (error) throw new Error("No se pudo guardar en las instrucciones de la tienda");
     donde = "instrucciones generales de la tienda";
   }

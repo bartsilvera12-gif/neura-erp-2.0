@@ -66,7 +66,7 @@ const cuerpo = z.object({
     activo: z.boolean(),
     canal_id: z.string().uuid().nullish().transform((v) => v || null),
     tienda: texto(120),
-    instrucciones: texto(4000),
+    instrucciones: texto(12000), // alcanza para una guía o catálogo corto (ej. las carpetas de un pendrive)
     envio_activo: z.boolean(),
     envio_texto: texto(1000),
     retiro_activo: z.boolean(),

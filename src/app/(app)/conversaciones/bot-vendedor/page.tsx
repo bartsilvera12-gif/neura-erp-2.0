@@ -136,7 +136,7 @@ export default function BotVendedorPage() {
               <input className={INPUT} value={cfg.tienda ?? ""} maxLength={120} onChange={(e) => poner("tienda", e.target.value || null)} />
             </Campo>
             <Campo label="Instrucciones generales" ayuda="Horarios, cómo saludar, promociones vigentes, qué no ofrecer. Escribilo como se lo dirías a un vendedor nuevo.">
-              <textarea className={TEXTAREA} value={cfg.instrucciones ?? ""} maxLength={4000} onChange={(e) => poner("instrucciones", e.target.value || null)} />
+              <textarea className={TEXTAREA} value={cfg.instrucciones ?? ""} maxLength={12000} onChange={(e) => poner("instrucciones", e.target.value || null)} />
             </Campo>
           </Seccion>
 
