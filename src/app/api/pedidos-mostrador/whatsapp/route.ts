@@ -2,18 +2,22 @@
  * Pedidos que tomó el bot vendedor por WhatsApp (receta 172) — Caja › Pedidos de WhatsApp.
  *   GET → los que esperan ("Por preparar") y los de WhatsApp de los últimos 7 días, con el link
  *         firmado al comprobante de transferencia (si lo mandaron). Nivel distinto de Vendedor.
+ *         Con la receta 196: la entrega de cada pedido (ruta y estado), las hojas de ruta recientes y
+ *         los deliverys ya usados.
  */
 import { withTenant } from "@/lib/api/with-tenant";
 import { ok, ERR } from "@/lib/api/responses";
 import { falloRpc } from "@/modules/inventario/server/rpc";
 import { firmarAdjuntosChat } from "@/lib/conversaciones/servidor";
+import { urlBase } from "@/lib/usuarios/cuentas";
+import { entregasDePedidos, listarRutas, repartidoresUsados, type EntregaDePedido } from "@/lib/entregas/rutas";
 
 export const dynamic = "force-dynamic";
 
-type Fila = { whatsapp?: { comprobante_path?: string | null; comprobante_url?: string | null } | null };
+type Fila = { id: string; entrega_ruta?: EntregaDePedido | null; whatsapp?: { comprobante_path?: string | null; comprobante_url?: string | null } | null };
 
 export const GET = withTenant(
-  async (ctx) => {
+  async (ctx, req) => {
     const { data, error } = await ctx.db.rpc("pedidos_whatsapp_listar", {});
     if (error) return falloRpc(error);
     if (!data) return ERR.server();
@@ -21,7 +25,15 @@ export const GET = withTenant(
     const paths = lista.pedidos.map((p) => p.whatsapp?.comprobante_path).filter((x): x is string => !!x);
     const urls = paths.length ? await firmarAdjuntosChat(ctx.empresaId, paths) : new Map<string, string>();
     for (const p of lista.pedidos) if (p.whatsapp?.comprobante_path) p.whatsapp.comprobante_url = urls.get(p.whatsapp.comprobante_path) ?? null;
-    return ok(lista, { headers: { "Cache-Control": "no-store" } });
+    const [entregas, rutas, repartidores] = await Promise.all([
+      entregasDePedidos(ctx.empresaId, lista.pedidos.map((p) => p.id)),
+      listarRutas(ctx.empresaId),
+      repartidoresUsados(ctx.empresaId),
+    ]);
+    for (const p of lista.pedidos) p.entrega_ruta = entregas.get(p.id) ?? null;
+    const base = urlBase(req);
+    const conLink = rutas.map(({ token, ...r }) => ({ ...r, link: `${base}/ruta/${token}` }));
+    return ok({ ...lista, rutas: conLink, repartidores }, { headers: { "Cache-Control": "no-store" } });
   },
   { permiso: "pedidos_mostrador" },
 );

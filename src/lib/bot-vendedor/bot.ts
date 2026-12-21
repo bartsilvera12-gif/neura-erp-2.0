@@ -416,13 +416,30 @@ async function pedidosDelChat(convId: string): Promise<PedidoChat[]> {
   const hace30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const { data } = await db()
     .from("pedidos_mostrador")
-    .select("numero, estado, total, entrega, forma_pago, pago_estado, creado_at, items:pedido_mostrador_items(cantidad, producto_nombre)")
+    .select("id, numero, estado, total, entrega, forma_pago, pago_estado, creado_at, items:pedido_mostrador_items(cantidad, producto_nombre)")
     .eq("conversacion_id", convId)
     .eq("origen", "whatsapp")
     .gte("creado_at", fin && fin > hace30 ? fin : hace30)
     .order("creado_at", { ascending: false })
     .limit(5);
-  const filas = (data ?? []) as { numero: number; estado: string; total: number; entrega: string | null; forma_pago: string | null; pago_estado: string | null; creado_at: string; items: { cantidad: number; producto_nombre: string }[] }[];
+  const filas = (data ?? []) as { id: string; numero: number; estado: string; total: number; entrega: string | null; forma_pago: string | null; pago_estado: string | null; creado_at: string; items: { cantidad: number; producto_nombre: string }[] }[];
+  // Receta 196: cómo va la entrega con el delivery (si ya salió a reparto).
+  const reparto = new Map<string, string>();
+  if (filas.length) {
+    const { data: ps } = await db()
+      .from("entregas_paradas")
+      .select("pedido_id, estado, motivo, ruta:entregas_rutas!ruta_id(repartidor, estado)")
+      .in("pedido_id", filas.map((x) => x.id))
+      .order("creado_at", { ascending: true });
+    for (const x of (ps ?? []) as unknown as { pedido_id: string; estado: string; motivo: string | null; ruta: { repartidor: string; estado: string } | null }[]) {
+      if (x.ruta?.estado === "anulada") continue;
+      reparto.set(x.pedido_id,
+        x.estado === "asignado" ? `ya está en la hoja de ruta de ${x.ruta?.repartidor ?? "el delivery"}, todavía no salió hacia el cliente`
+        : x.estado === "en_camino" ? `EN CAMINO: ${x.ruta?.repartidor ?? "el delivery"} ya va hacia el cliente`
+        : x.estado === "entregado" ? "ENTREGADO por el delivery"
+        : `el delivery no lo pudo entregar (${x.motivo ?? "sin motivo"}); la tienda lo vuelve a mandar`);
+    }
+  }
   return filas.map((p, i) => {
     const min = Math.max(0, Math.round((Date.now() - Date.parse(p.creado_at)) / 60_000));
     const hace = min < 60 ? `hace ${min} min` : min < 1440 ? `hace ${Math.round(min / 60)} h` : `hace ${Math.round(min / 1440)} días`;
@@ -436,7 +453,7 @@ async function pedidosDelChat(convId: string): Promise<PedidoChat[]> {
     return {
       etiqueta,
       estado: p.estado,
-      texto: `- *${etiqueta}* (creado ${hace}${i === 0 ? "; es el último pedido que registraste en esta charla" : ""}): ${items}. Total ${gs(Number(p.total))}. ${p.entrega === "envio" ? "Envío" : "Retiro"}, ${pago}. Estado: ${ESTADO_PEDIDO[p.estado] ?? p.estado}.`,
+      texto: `- *${etiqueta}* (creado ${hace}${i === 0 ? "; es el último pedido que registraste en esta charla" : ""}): ${items}. Total ${gs(Number(p.total))}. ${p.entrega === "envio" ? "Envío" : "Retiro"}, ${pago}. Estado: ${ESTADO_PEDIDO[p.estado] ?? p.estado}.${reparto.has(p.id) ? ` Entrega: ${reparto.get(p.id)}.` : ""}`,
     };
   });
 }
@@ -954,6 +971,18 @@ export async function avisarPagoAprobado(conversacionId: string | null | undefin
     await cerrarPorVenta(conv, etiqueta, "pago aprobado por la tienda");
   } catch (e) {
     console.error("[bot-vendedor] aviso de pago aprobado", (e as Error).message);
+  }
+}
+
+/** Un aviso suelto al cliente por su chat (hojas de ruta del delivery, receta 196). Nunca tira. */
+export async function avisarAlCliente(conversacionId: string | null | undefined, texto: string): Promise<void> {
+  if (!conversacionId) return;
+  try {
+    const conv = await leerConv(conversacionId);
+    if (!conv?.canal?.activo) return;
+    await enviar(conv, texto);
+  } catch (e) {
+    console.error("[bot-vendedor] aviso al cliente", (e as Error).message);
   }
 }
 

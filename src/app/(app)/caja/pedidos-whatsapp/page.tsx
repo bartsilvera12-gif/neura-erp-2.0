@@ -9,7 +9,7 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, ChevronDown, Loader2, MapPin, MessageCircle, Receipt, RotateCw, Send, Store, TriangleAlert, Truck, X } from "lucide-react";
+import { Bike, CheckCircle2, ChevronDown, Loader2, MapPin, MessageCircle, Receipt, Route, RotateCw, Send, Store, TriangleAlert, Truck, X } from "lucide-react";
 import { ALTO_MAX_MODAL, CapaModal } from "@/components/CapaModal";
 import { DndContext, DragOverlay, PointerSensor, TouchSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { apiFetch } from "@/lib/api/client-fetch";
@@ -18,9 +18,10 @@ import { EncabezadoPagina } from "@/components/EncabezadoPagina";
 import { fechaHora } from "@/lib/fecha/paraguay";
 import { formatGs } from "@/modules/caja/lib";
 import { BOTON, BOTON_PRIMARIO } from "@/modules/rrhh/ui";
-import { ESTADOS_PEDIDO_MOSTRADOR, type PedidoMostrador } from "@/modules/pedidos-mostrador/tipos";
+import { ArmarRuta, HojasDeRuta } from "@/modules/pedidos-mostrador/RutasDelivery";
+import { ESTADOS_PEDIDO_MOSTRADOR, type HojaDeRuta, type PedidoMostrador } from "@/modules/pedidos-mostrador/tipos";
 
-type Lista = { ahora: string; pedidos: PedidoMostrador[] };
+type Lista = { ahora: string; pedidos: PedidoMostrador[]; rutas?: HojaDeRuta[]; repartidores?: { nombre: string; telefono: string | null }[] };
 const cantTxt = (n: number) => Number(n).toLocaleString("es-PY", { maximumFractionDigits: 3 });
 const mapa = (u: string) => {
   const m = u.match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
@@ -149,6 +150,7 @@ function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => vo
         </div>
       </div>
 
+      {p.entrega_ruta ? <EntregaTexto p={p} /> : null}
       {p.estado === "cobrado" && p.venta ? <p className="text-sm text-emerald-700">Cobrado · venta {p.venta.numero}</p> : null}
       {p.estado === "anulado" ? <p className="text-sm text-slate-500">Anulado{p.motivo_anulacion ? `: ${p.motivo_anulacion}` : ""}</p> : null}
       {p.estado === "en_caja" ? <p className="text-sm text-sky-800">En caja: se cobra en Nueva venta › Pedidos por cobrar.</p> : null}
@@ -203,35 +205,56 @@ function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => vo
 const coordenadasCortas = (t: string) => t.replace(/(-?\d{1,3}\.\d{5})\d+\s*,\s*(-?\d{1,3}\.\d{5})\d+/g, "$1, $2");
 
 // ── Kanban ───────────────────────────────────────────────────────────────────
-type ColumnaId = "pago" | "revisar" | "preparar" | "caja" | "cobrado";
+type ColumnaId = "pago" | "revisar" | "preparar" | "reparto" | "entregado" | "caja";
 const COLUMNAS: { id: ColumnaId; titulo: string; ayuda: string; color: string }[] = [
   { id: "pago", titulo: "Esperando pago", ayuda: "Falta el comprobante. Pasan solos cuando llega.", color: "#f59e0b" },
   { id: "revisar", titulo: "Revisar pago", ayuda: "Llegó el comprobante pero algo no coincide.", color: "#e11d48" },
-  { id: "preparar", titulo: "Por preparar", ayuda: "Pago listo: preparalo y llevalo a En caja.", color: "#7c3aed" },
-  { id: "caja", titulo: "En caja", ayuda: "La caja lo cobra en Nueva venta.", color: "#0284c7" },
-  { id: "cobrado", titulo: "Cobrados", ayuda: "Últimos 7 días.", color: "#059669" },
+  { id: "preparar", titulo: "Por preparar", ayuda: "Pago listo: preparalo y mandalo a reparto (o a caja si retira).", color: "#7c3aed" },
+  { id: "reparto", titulo: "En reparto", ayuda: "En la hoja de ruta del delivery. Él los marca En camino desde su link.", color: "#2563eb" },
+  { id: "entregado", titulo: "Entregados", ayuda: "Los marcó el delivery. Últimos 7 días.", color: "#059669" },
+  { id: "caja", titulo: "Caja", ayuda: "Retiros en el local: la caja los cobra en Nueva venta.", color: "#0284c7" },
 ];
 
 /** En qué columna va un pedido (null = anulado o vencido: van aparte). */
 function columnaDe(p: PedidoMostrador): ColumnaId | null {
+  if (p.estado === "anulado" || p.estado === "vencido") return null;
+  const e = p.entrega_ruta;
+  if (e && (e.estado === "asignado" || e.estado === "en_camino")) return "reparto";
+  if (e?.estado === "entregado") return "entregado";
   if (p.estado === "whatsapp") {
     if (esReservado(p)) return "pago";
     const ver = p.whatsapp?.comprobante_lectura?.verificacion;
     return p.whatsapp?.forma_pago === "transferencia" && ver && !ver.ok ? "revisar" : "preparar";
   }
-  if (p.estado === "en_caja") return "caja";
-  if (p.estado === "cobrado") return "cobrado";
+  // No se pudo entregar: vuelve a Por preparar para salir en otra ruta.
+  if (e?.estado === "no_entregado" && p.estado === "en_caja") return "preparar";
+  if (p.estado === "en_caja" || p.estado === "cobrado") return "caja";
   return null;
 }
 
+/** ¿Puede salir a reparto? (por preparar y con envío) */
+const vaAReparto = (p: PedidoMostrador) => columnaDe(p) === "preparar" && p.whatsapp?.entrega === "envio";
+
 /** Qué pasa al soltar un pedido en otra columna: la acción, o por qué no se puede. */
-function movimiento(desde: ColumnaId, hacia: ColumnaId): { accion: "aprobar_pago" | "a_caja" } | { no: string } {
+function movimiento(p: PedidoMostrador, desde: ColumnaId, hacia: ColumnaId): { accion: "aprobar_pago" | "a_caja" | "a_ruta" } | { no: string } {
   if ((desde === "pago" || desde === "revisar") && hacia === "preparar") return { accion: "aprobar_pago" };
-  if (desde === "preparar" && hacia === "caja") return { accion: "a_caja" };
-  if ((desde === "pago" || desde === "revisar") && hacia === "caja") return { no: "Primero aprobá el pago: llevalo a Por preparar." };
-  if (hacia === "cobrado") return { no: "A Cobrados pasa solo, cuando la caja lo cobra en Nueva venta." };
+  if (desde === "preparar" && hacia === "reparto") return p.whatsapp?.entrega === "envio" ? { accion: "a_ruta" } : { no: "Ese pedido es para retirar en el local: mandalo a Caja." };
+  if (desde === "preparar" && hacia === "caja") return p.estado === "whatsapp" ? { accion: "a_caja" } : { no: "Ese pedido ya está en caja: mandalo a reparto de nuevo." };
+  if ((desde === "pago" || desde === "revisar") && (hacia === "caja" || hacia === "reparto")) return { no: "Primero aprobá el pago: llevalo a Por preparar." };
+  if (desde === "reparto") return { no: "Lo maneja el delivery desde su link. Para sacarlo, anulá la hoja de ruta (abajo)." };
+  if (hacia === "entregado") return { no: "A Entregados pasa solo, cuando el delivery lo marca desde su link." };
   if (hacia === "pago" || hacia === "revisar") return { no: "El pago no vuelve atrás. Si hay un problema, abrí el pedido y anulalo." };
-  return { no: "Ese pedido ya está en caja: lo maneja la caja." };
+  return { no: "Ese pedido ya no se mueve desde acá." };
+}
+
+/** El estado de la entrega, en una línea (detalle del pedido). */
+function EntregaTexto({ p }: { p: PedidoMostrador }) {
+  const e = p.entrega_ruta!;
+  const ruta = `ruta ${e.ruta_numero} · ${e.repartidor}`;
+  if (e.estado === "asignado") return <p className="flex items-center gap-1.5 text-sm text-blue-800"><Route className="h-4 w-4" /> En la hoja de ruta ({ruta}), todavía no salió.</p>;
+  if (e.estado === "en_camino") return <p className="flex items-center gap-1.5 text-sm font-semibold text-blue-700"><Bike className="h-4 w-4" /> En camino ({ruta}) desde las {fechaHora(e.en_camino_at!).slice(-5)}.</p>;
+  if (e.estado === "entregado") return <p className="flex items-center gap-1.5 text-sm font-semibold text-emerald-700"><CheckCircle2 className="h-4 w-4" /> Entregado ({ruta}) · {fechaHora(e.entregado_at!)}</p>;
+  return <p className="flex items-center gap-1.5 text-sm text-rose-700"><TriangleAlert className="h-4 w-4" /> No se entregó ({ruta}){e.motivo ? `: ${e.motivo}` : ""}. Mandalo en otra ruta.</p>;
 }
 
 const haceCuanto = (iso: string) => {
@@ -272,7 +295,17 @@ function TarjetaChica({ p, color, onAbrir, enOverlay = false }: { p: PedidoMostr
         {primero ? `${cantTxt(primero.cantidad)} × ${legible(primero.nombre)}${mas > 0 ? ` y ${mas} más` : ""}` : "Sin productos"}
       </p>
       <div className="mt-auto flex flex-wrap gap-1 pt-1">
-        <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-4 ${pago.clase}`}>{pago.texto}</span>
+        {p.entrega_ruta?.estado === "en_camino" ? (
+          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-blue-700"><Bike className="h-3 w-3" /> En camino</span>
+        ) : p.entrega_ruta?.estado === "asignado" ? (
+          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-slate-600"><Route className="h-3 w-3" /> {p.entrega_ruta.repartidor} · ruta {p.entrega_ruta.ruta_numero}</span>
+        ) : p.entrega_ruta?.estado === "no_entregado" && columnaDe(p) === "preparar" ? (
+          <span className="inline-flex items-center whitespace-nowrap rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-rose-700">No entregado</span>
+        ) : p.estado === "en_caja" || p.estado === "cobrado" ? (
+          <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-4 ${p.estado === "cobrado" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-sky-200 bg-sky-50 text-sky-800"}`}>{p.estado === "cobrado" ? "Cobrado" : "Por cobrar en caja"}</span>
+        ) : (
+          <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-4 ${pago.clase}`}>{pago.texto}</span>
+        )}
         <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium leading-4 text-slate-600">
           {w?.entrega === "envio" ? <><Truck className="h-3 w-3" /> Envío</> : <><Store className="h-3 w-3" /> Retira</>}
         </span>
@@ -355,10 +388,13 @@ export default function PedidosWhatsappPage() {
   );
   const pedidos = lista?.pedidos ?? [];
   // Dentro de cada columna, del más viejo al más nuevo: se atiende por orden de llegada (los cobrados, al revés).
+  // En reparto, en el orden de la ruta no se sabe acá: por número de ruta y llegada. Entregados y caja, lo último arriba.
   const porColumna = (c: ColumnaId) =>
-    pedidos.filter((p) => columnaDe(p) === c).sort((a, b) => (c === "cobrado" ? -1 : 1) * (Date.parse(a.creado_at) - Date.parse(b.creado_at)));
+    pedidos.filter((p) => columnaDe(p) === c).sort((a, b) => (c === "entregado" || c === "caja" ? -1 : 1) * (Date.parse(a.creado_at) - Date.parse(b.creado_at)));
   const desde = arrastrando ? columnaDe(arrastrando) : null;
-  const permitido = (hacia: ColumnaId) => !!desde && desde !== hacia && "accion" in movimiento(desde, hacia);
+  const permitido = (hacia: ColumnaId) => !!arrastrando && !!desde && desde !== hacia && "accion" in movimiento(arrastrando, desde, hacia);
+  const [armarRuta, setArmarRuta] = useState<string[] | null>(null);
+  const paraReparto = pedidos.filter(vaAReparto);
 
   async function mover(p: PedidoMostrador, accion: "aprobar_pago" | "a_caja") {
     setOcupado(p.id);
@@ -382,8 +418,9 @@ export default function PedidosWhatsappPage() {
     const origen = p ? columnaDe(p) : null;
     const hacia = e.over ? (String(e.over.id) as ColumnaId) : null;
     if (!p || !origen || !hacia || hacia === origen) return;
-    const m = movimiento(origen, hacia);
+    const m = movimiento(p, origen, hacia);
     if ("no" in m) return setAviso(m.no);
+    if (m.accion === "a_ruta") return setArmarRuta([p.id]);
     // Aprobar un pago le escribe al cliente: se confirma antes.
     if (m.accion === "aprobar_pago") return setConfirmar(p);
     void mover(p, m.accion);
@@ -396,9 +433,16 @@ export default function PedidosWhatsappPage() {
       <EncabezadoPagina
         kicker="Caja"
         titulo="Pedidos de WhatsApp"
-        subtitulo="Los toma el bot vendedor y avanzan solos cuando llega el pago. Arrastralos para aprobar un pago o mandarlos a caja; tocalos para ver el detalle."
+        subtitulo="Los toma el bot vendedor y avanzan solos cuando llega el pago. Lo preparado con envío se manda a la hoja de ruta del delivery; tocalos para ver el detalle."
         volver={{ href: "/caja/panel", label: "Caja" }}
-        acciones={<button type="button" className={`${BOTON} max-sm:w-full`} onClick={() => void cargar()}><RotateCw className="h-4 w-4" /> Actualizar</button>}
+        acciones={
+          <div className="flex flex-wrap gap-2 max-sm:w-full">
+            <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => void cargar()}><RotateCw className="h-4 w-4" /> Actualizar</button>
+            <button type="button" className={`${BOTON_PRIMARIO} max-sm:flex-1`} disabled={!paraReparto.length} onClick={() => setArmarRuta(paraReparto.map((p) => p.id))}>
+              <Route className="h-4 w-4" /> Mandar a reparto{paraReparto.length ? ` (${paraReparto.length})` : ""}
+            </button>
+          </div>
+        }
       />
       {error ? <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : null}
       {!lista && !error ? <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" /> : null}
@@ -421,7 +465,17 @@ export default function PedidosWhatsappPage() {
               {arrastrando ? <TarjetaChica p={arrastrando} color={COLUMNAS.find((c) => c.id === desde)?.color ?? "#94a3b8"} enOverlay /> : null}
             </DragOverlay>
           </DndContext>
-          <p className="text-xs text-slate-500">Arrastrá un pedido a la columna siguiente: a <b>Por preparar</b> para aprobar el pago a mano, o a <b>En caja</b> para mandarlo a cobrar. Tocalo para ver el detalle.</p>
+          <p className="text-xs text-slate-500">Arrastrá un pedido a la columna siguiente: a <b>Por preparar</b> para aprobar el pago a mano, a <b>En reparto</b> para sumarlo a una hoja de ruta, o a <b>Caja</b> si retira en el local. Tocalo para ver el detalle.</p>
+          <HojasDeRuta rutas={lista.rutas ?? []} onCambio={() => void cargar()} />
+          {armarRuta ? (
+            <ArmarRuta
+              pedidos={paraReparto}
+              elegidos={armarRuta}
+              repartidores={lista.repartidores ?? []}
+              onClose={() => setArmarRuta(null)}
+              onListo={() => void cargar()}
+            />
+          ) : null}
           {confirmar ? (
             <CapaModal onClose={() => setConfirmar(null)}>
               <div className="w-full max-w-sm space-y-3 rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>

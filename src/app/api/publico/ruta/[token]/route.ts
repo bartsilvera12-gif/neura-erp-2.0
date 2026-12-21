@@ -1,0 +1,51 @@
+/**
+ * API PÚBLICA (sin sesión) de la hoja de ruta del delivery (receta 196): /ruta/<token>.
+ *   GET  → la ruta con sus paradas en orden.
+ *   POST { parada, accion: "en_camino" | "entregado" | "no_entregado", motivo? } → marca la parada
+ *        (En camino le manda al cliente el link de seguimiento por WhatsApp).
+ * El token (48 hex) es la llave. Tope por IP en memoria.
+ */
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
+import { permitirIp } from "../../mesas/limite";
+import { urlBase } from "@/lib/usuarios/cuentas";
+import { TOKEN_ENTREGA_RE, marcarParada, rutaPorToken } from "@/lib/entregas/rutas";
+
+export const dynamic = "force-dynamic";
+const SIN_CACHE = { "Cache-Control": "no-store" };
+const tokenDe = (url: string) => {
+  const segs = new URL(url).pathname.split("/").filter(Boolean);
+  const t = segs[segs.indexOf("ruta") + 1] ?? "";
+  return TOKEN_ENTREGA_RE.test(t) ? t : null;
+};
+const error = (message: string, status: number) => NextResponse.json({ ok: false, error: { message } }, { status, headers: SIN_CACHE });
+const ip = (req: NextRequest) => req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+
+export async function GET(req: NextRequest) {
+  const token = tokenDe(req.url);
+  if (!token) return error("Ruta no encontrada", 404);
+  if (!permitirIp(`ruta:${ip(req)}`, 120, 60_000)) return error("Demasiados pedidos, probá en un momento", 429);
+  const ruta = await rutaPorToken(token);
+  if (!ruta) return error("Ruta no encontrada", 404);
+  const { id: _id, empresa_id: _e, ...publica } = ruta;
+  return NextResponse.json({ ok: true, data: publica }, { headers: SIN_CACHE });
+}
+
+const cuerpo = z.object({
+  parada: z.string().uuid(),
+  accion: z.enum(["en_camino", "entregado", "no_entregado"]),
+  motivo: z.string().trim().max(200).nullish(),
+});
+
+export async function POST(req: NextRequest) {
+  const token = tokenDe(req.url);
+  if (!token) return error("Ruta no encontrada", 404);
+  if (!permitirIp(`ruta-marcar:${ip(req)}`, 60, 60_000)) return error("Demasiados pedidos, probá en un momento", 429);
+  let body: unknown;
+  try { body = await req.json(); } catch { return error("Pedido inválido", 400); }
+  const p = cuerpo.safeParse(body);
+  if (!p.success) return error(p.error.issues.map((i) => i.message).join("; "), 422);
+  const fallo = await marcarParada(token, p.data.parada, p.data.accion, p.data.motivo ?? null, urlBase(req));
+  if (fallo) return error(fallo, 409);
+  return NextResponse.json({ ok: true }, { headers: SIN_CACHE });
+}

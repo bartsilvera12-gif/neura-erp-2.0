@@ -63,6 +63,20 @@ export type PedidoMostrador = {
   /** Receta 172: 'whatsapp' = lo tomó el bot vendedor. */
   origen?: "mostrador" | "whatsapp";
   whatsapp?: DatosPedidoWhatsapp | null;
+  /** Receta 196: su entrega con el delivery (la agrega GET /api/pedidos-mostrador/whatsapp). */
+  entrega_ruta?: EntregaRutaPedido | null;
+};
+
+/** Receta 196: en qué hoja de ruta va un pedido y cómo va. */
+export type EstadoParadaRuta = "asignado" | "en_camino" | "entregado" | "no_entregado";
+export type EntregaRutaPedido = {
+  parada_id: string; ruta_id: string; ruta_numero: number; repartidor: string; estado: EstadoParadaRuta;
+  motivo: string | null; en_camino_at: string | null; entregado_at: string | null;
+};
+/** Una hoja de ruta, para el tablero. */
+export type HojaDeRuta = {
+  id: string; numero: number; repartidor: string; repartidor_telefono: string | null; estado: string; creado_at: string;
+  creado_por_nombre: string | null; link: string; paradas: { pedido_id: string; etiqueta: string; cliente: string; estado: EstadoParadaRuta }[];
 };
 
 /** Lo que el bot vendedor anotó del pedido (receta 172). */
