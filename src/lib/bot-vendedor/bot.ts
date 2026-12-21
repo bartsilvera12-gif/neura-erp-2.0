@@ -905,6 +905,97 @@ async function tomarComprobante(conv: Conv, s: Sesion, e: EntranteVendedor): Pro
   const aviso = mensajeComprobante(ped.etiqueta, v, l, ((cfgCuentas as { cuentas?: Cuenta[] } | null)?.cuentas ?? []) as Cuenta[]);
   await enviar(conv, aviso);
   if (v?.ok) await cerrarPorVenta(conv, ped.etiqueta, "pago verificado");
+  else await segmentar(conv, s);
+}
+
+// ── Embudo del CRM (receta 199) ──────────────────────────────────────────────
+/** Las etapas que maneja el bot (por código). Sin ellas en crm_etapas, el bot no toca el CRM. */
+const ETAPAS_BOT = ["BIENVENIDA", "NEGOCIANDO", "DATOS_ENTREGA", "FALTA_COMPROBANTE", "CERRADO"] as const;
+type EtapaBot = (typeof ETAPAS_BOT)[number];
+/** Después de comprar, lo que escriba en estas horas (gracias, cuándo llega) no abre un prospecto nuevo. */
+const CERRADO_RECIENTE_MS = 12 * 3_600_000;
+
+/**
+ * En qué etapa del embudo está la charla actual (desde el último Finalizar):
+ *   pedido pagado → CERRADO · pedido sin comprobante → FALTA_COMPROBANTE · eligió algo → DATOS_ENTREGA
+ *   · escribió después del saludo → NEGOCIANDO · si no → BIENVENIDA.
+ */
+async function segmentar(conv: Conv, s: Sesion): Promise<void> {
+  try {
+    const fin = await ultimaFinalizada(conv.id);
+    const desde = fin ?? new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const { data: peds } = await db()
+      .from("pedidos_mostrador")
+      .select("numero, total, forma_pago, pago_estado, comprobante_lectura, items:pedido_mostrador_items(cantidad, producto_nombre)")
+      .eq("conversacion_id", conv.id).eq("origen", "whatsapp").neq("estado", "anulado").gte("creado_at", desde)
+      .order("creado_at", { ascending: false }).limit(1);
+    type P = { numero: number; total: number; forma_pago: string | null; pago_estado: string | null; comprobante_lectura: { verificacion?: { ok?: boolean } } | null; items: { cantidad: number; producto_nombre: string }[] };
+    const ped = ((peds ?? []) as P[])[0];
+    const detalle = (items: { cantidad: number; nombre: string }[]) => items.map((i) => `${Number(i.cantidad)} × ${i.nombre}`).join(", ").slice(0, 200) || null;
+    if (ped) {
+      const pagado = ped.forma_pago !== "transferencia" || (ped.pago_estado === "comprobante" && !!ped.comprobante_lectura?.verificacion?.ok);
+      await moverEnEmbudo(conv, pagado ? "CERRADO" : "FALTA_COMPROBANTE", Number(ped.total),
+        detalle((ped.items ?? []).map((i) => ({ cantidad: i.cantidad, nombre: i.producto_nombre }))), null);
+      return;
+    }
+    if (s.carrito.length) {
+      const r = await resumenCarrito(s);
+      await moverEnEmbudo(conv, "DATOS_ENTREGA", r.total, detalle(r.lineas.map((l) => ({ cantidad: l.cantidad, nombre: l.p.nombre }))), null);
+      return;
+    }
+    const { count } = await db().from("chat_mensajes").select("id", { count: "exact", head: true })
+      .eq("conversacion_id", conv.id).eq("from_me", false).gte("created_at", desde);
+    await moverEnEmbudo(conv, (count ?? 0) <= 1 ? "BIENVENIDA" : "NEGOCIANDO", null, null, null);
+  } catch (e) {
+    console.error("[bot-vendedor] embudo", (e as Error).message);
+  }
+}
+
+/** Crea o mueve el prospecto del contacto (uno vivo por contacto; después de una compra, uno nuevo). Nunca tira. */
+async function moverEnEmbudo(conv: Conv, etapa: EtapaBot, valor: number | null, servicio: string | null, motivo: string | null): Promise<void> {
+  try {
+    const { data: etapas } = await db().from("crm_etapas").select("codigo, nombre").eq("empresa_id", conv.empresa_id).eq("activo", true).in("codigo", [...ETAPAS_BOT]);
+    const nombres = new Map(((etapas ?? []) as { codigo: string; nombre: string }[]).map((e) => [e.codigo, e.nombre]));
+    if (!nombres.has(etapa)) return;
+    const { data: cv } = await db().from("chat_conversaciones")
+      .select("contacto_id, contacto:chat_contactos!contacto_id(nombre, telefono, prospecto_id)").eq("id", conv.id).maybeSingle();
+    const c = cv as unknown as { contacto_id: string; contacto: { nombre: string | null; telefono: string | null; prospecto_id: string | null } | null } | null;
+    if (!c) return;
+    type Pros = { id: string; etapa: string; etapa_desde: string; valor_estimado: number; servicio: string | null };
+    let pros: Pros | null = null;
+    if (c.contacto?.prospecto_id) {
+      const { data } = await db().from("crm_prospectos").select("id, etapa, etapa_desde, valor_estimado, servicio").eq("id", c.contacto.prospecto_id).maybeSingle();
+      pros = data as Pros | null;
+    }
+    if (pros?.etapa === "CERRADO" && etapa !== "CERRADO") {
+      if (Date.now() - Date.parse(pros.etapa_desde) < CERRADO_RECIENTE_MS) return;
+      pros = null; // volvió a comprar: prospecto nuevo
+    }
+    const ahora = new Date().toISOString();
+    const nota = (texto: string, tipo: "sistema" | "cambio_etapa", id: string) =>
+      db().from("crm_notas").insert({ empresa_id: conv.empresa_id, prospecto_id: id, tipo, texto, usuario_nombre: "Bot vendedor" });
+    if (!pros) {
+      const tel = c.contacto?.telefono ?? conv.contacto?.telefono ?? null;
+      const { data: nuevo, error } = await db().from("crm_prospectos").insert({
+        empresa_id: conv.empresa_id, contacto: c.contacto?.nombre?.trim() || (tel ? `+${tel}` : "Contacto de WhatsApp"), telefono: tel,
+        servicio, valor_estimado: valor ?? 0, etapa, origen_creacion: "whatsapp", origen_detalle: "Bot vendedor", first_conversation_id: conv.id,
+      }).select("id").single();
+      if (error || !nuevo) { console.error("[bot-vendedor] embudo: prospecto", error?.message); return; }
+      const id = (nuevo as { id: string }).id;
+      await db().from("chat_contactos").update({ prospecto_id: id, updated_at: ahora }).eq("id", c.contacto_id);
+      await nota(`Lo creó el bot vendedor en ${nombres.get(etapa)}.${motivo ? ` ${motivo}.` : ""}`, "sistema", id);
+      return;
+    }
+    const cambios: Record<string, unknown> = {};
+    if (valor != null && valor > 0 && Number(pros.valor_estimado) !== valor) cambios.valor_estimado = valor;
+    if (servicio && servicio !== pros.servicio) cambios.servicio = servicio;
+    if (pros.etapa !== etapa) cambios.etapa = etapa;
+    if (!Object.keys(cambios).length) return;
+    await db().from("crm_prospectos").update(cambios).eq("id", pros.id);
+    if (cambios.etapa) await nota(`El bot lo pasó de ${nombres.get(pros.etapa) ?? pros.etapa} a ${nombres.get(etapa)}.${motivo ? ` ${motivo}.` : ""}`, "cambio_etapa", pros.id);
+  } catch (e) {
+    console.error("[bot-vendedor] embudo", (e as Error).message);
+  }
 }
 
 // ── Venta cerrada ────────────────────────────────────────────────────────────
@@ -935,6 +1026,8 @@ async function tipificacionVenta(empresaId: string): Promise<{ familia: string; 
  * bot igual sigue viendo ese pedido por si pregunta cuándo llega. Nunca tira.
  */
 async function cerrarPorVenta(conv: Conv, etiqueta: string, como: string): Promise<void> {
+  // Embudo del CRM: pagó → Cerrado (antes de la nota de cierre, que arranca una charla nueva).
+  await moverEnEmbudo(conv, "CERRADO", null, null, `Pedido ${etiqueta}: ${como}`);
   try {
     const t = await tipificacionVenta(conv.empresa_id);
     const obs = `Pedido ${etiqueta}: ${como}.`;
@@ -1120,6 +1213,7 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
         return { respondio: true };
       }
     }
+    if (respondio) await segmentar(conv, s);
     return { respondio };
   } catch (err) {
     console.error("[bot-vendedor]", (err as Error).message);
