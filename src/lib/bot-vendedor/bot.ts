@@ -990,6 +990,8 @@ async function moverEnEmbudo(conv: Conv, etapa: EtapaBot, valor: number | null, 
     if (valor != null && valor > 0 && Number(pros.valor_estimado) !== valor) cambios.valor_estimado = valor;
     if (servicio && servicio !== pros.servicio) cambios.servicio = servicio;
     if (pros.etapa !== etapa) cambios.etapa = etapa;
+    // Pagó: ya no hay seguimiento pendiente (se borra la próxima acción que había puesto el bot).
+    if (etapa === "CERRADO" && cambios.etapa) Object.assign(cambios, { proxima_accion: null, fecha_proxima_accion: null });
     if (!Object.keys(cambios).length) return;
     await db().from("crm_prospectos").update(cambios).eq("id", pros.id);
     if (cambios.etapa) await nota(`El bot lo pasó de ${nombres.get(pros.etapa) ?? pros.etapa} a ${nombres.get(etapa)}.${motivo ? ` ${motivo}.` : ""}`, "cambio_etapa", pros.id);
@@ -1221,4 +1223,193 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
   } finally {
     if (convId) await soltarTurno(convId);
   }
+}
+
+// ── Seguimiento automático por etapa (receta 200) ────────────────────────────
+/**
+ * Plan por etapa del embudo: horas desde el último mensaje del cliente para el 1.º y el 2.º
+ * seguimiento, y cuándo pasa a Perdido si sigue sin contestar. Qué busca cada mensaje va a la IA.
+ */
+const PLAN_SEGUIMIENTO: Record<Exclude<EtapaBot, "CERRADO">, { horas: [number, number]; perdido: number; objetivo: [string, string] }> = {
+  BIENVENIDA: {
+    horas: [3, 24], perdido: 48,
+    objetivo: [
+      "No contestó el saludo. Retomá con una pregunta corta y canchera para que diga cuántos quiere (recordá la promo si la hay).",
+      "Segundo intento: va con la foto del producto/guía. Texto cortito tipo \"mirá todo lo que trae\" y una pregunta para cerrar.",
+    ],
+  },
+  NEGOCIANDO: {
+    horas: [2, 24], perdido: 48,
+    objetivo: [
+      "Consultó y se quedó. Retomá puntualmente lo último que preguntó o le interesó y cerrá con una pregunta concreta (cuántos lleva).",
+      "Segundo intento: recordatorio corto con el precio y la promo, y una pregunta para cerrar.",
+    ],
+  },
+  DATOS_ENTREGA: {
+    horas: [1, 6], perdido: 48,
+    objetivo: [
+      "Ya eligió qué lleva y faltan datos para la entrega. Pedí SOLO lo que falta según la charla (ubicación, ciudad, nombre), en una línea.",
+      "Segundo intento: lo mismo, todavía más corto.",
+    ],
+  },
+  FALTA_COMPROBANTE: {
+    horas: [1, 6], perdido: 24,
+    objetivo: [
+      "Registró el pedido y falta el pago. Preguntá si pudo hacer la transferencia y pedí la foto del comprobante para confirmarlo.",
+      "Segundo intento: recordale que el pedido está reservado y que falta el comprobante; los datos de la cuenta van abajo de tu texto (no los repitas).",
+    ],
+  },
+};
+const SEGUIMIENTO_HORARIO: [number, number] = [9, 21];
+
+const horaPY = () => Number(new Date().toLocaleString("en-US", { timeZone: "America/Asuncion", hour: "2-digit", hour12: false })) % 24;
+
+/** La IA escribe el seguimiento con la charla a la vista. null = no supo (no se manda nada). */
+async function redactarSeguimiento(cfg: ConfigBot, categorias: Categoria[], convId: string, etapa: string, objetivo: string): Promise<string | null> {
+  cliente ??= new Anthropic({ timeout: 60_000, maxRetries: 2 });
+  const { mensajes } = await historia(convId);
+  const charla = mensajes
+    .map((m) => `${m.role === "user" ? "CLIENTE" : "VOS"}: ${(Array.isArray(m.content) ? m.content : [])
+      .map((b) => ("text" in b ? b.text : "")).join(" ").trim()}`)
+    .filter((l) => !/:\s*$/.test(l)).slice(-30).join("\n");
+  const r = await cliente.messages.create({
+    model: MODELO,
+    max_tokens: 600,
+    system: [
+      { type: "text", text: sistemaFijo(cfg, categorias), cache_control: { type: "ephemeral" } },
+      { type: "text", text:
+        "AHORA NO ESTÁS RESPONDIENDO: el cliente dejó de contestar y vas a escribirle un SEGUIMIENTO por tu cuenta. " +
+        "Un solo mensaje de WhatsApp, corto (1 o 2 líneas), con el mismo tono de la tienda, sin saludar de nuevo como si fuera la primera vez, " +
+        "sin presionar y sin inventar datos (precios, promos, plazos) que no estén en las instrucciones. No uses ¡ ni ¿ al inicio. " +
+        "Devolvé SOLO el texto del mensaje, sin comillas ni explicaciones." },
+    ],
+    messages: [{ role: "user", content: `Etapa del cliente: ${etapa}.\nObjetivo de este seguimiento: ${objetivo}\n\nLa charla hasta ahora:\n${charla || "(solo el saludo del bot)"}` }],
+  });
+  if (r.stop_reason === "refusal") return null;
+  const t = r.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("\n").trim().replace(/^["“]|["”]$/g, "");
+  return t.length >= 3 && t.length <= 600 ? t : null;
+}
+
+let seguimientoCorriendo = false;
+
+/**
+ * Una pasada del seguimiento (la llama el pump cada 5 min). Por cada prospecto del embudo del bot que
+ * no contesta: 1.º y 2.º seguimiento según el plan (solo de 9 a 21 h, solo si el chat lo lleva el bot
+ * y ninguna persona escribió), y después Perdido (con el pedido sin pago anulado). Nunca tira.
+ */
+export async function correrSeguimientos(): Promise<{ enviados: number; perdidos: number }> {
+  const res = { enviados: 0, perdidos: 0 };
+  if (seguimientoCorriendo || !botVendedorConfigurado()) return res;
+  seguimientoCorriendo = true;
+  try {
+    const { data: cfgs, error } = await db().from("bot_vendedor_config").select("empresa_id").eq("activo", true).eq("seguimiento_activo", true);
+    if (error) return res; // sin la receta 200
+    for (const { empresa_id } of (cfgs ?? []) as { empresa_id: string }[]) {
+      const { data: pros } = await db().from("crm_prospectos")
+        .select("id, etapa, seg_etapa, seg_ref, seg_n, first_conversation_id")
+        .eq("empresa_id", empresa_id).not("first_conversation_id", "is", null)
+        .in("etapa", Object.keys(PLAN_SEGUIMIENTO)).limit(500);
+      for (const p of (pros ?? []) as { id: string; etapa: keyof typeof PLAN_SEGUIMIENTO; seg_etapa: string | null; seg_ref: string | null; seg_n: number; first_conversation_id: string }[]) {
+        try {
+          const hecho = await seguirProspecto(p);
+          if (hecho === "enviado") res.enviados += 1;
+          if (hecho === "perdido") res.perdidos += 1;
+        } catch (e) {
+          console.error("[bot-vendedor] seguimiento", p.id, (e as Error).message);
+        }
+      }
+    }
+  } finally {
+    seguimientoCorriendo = false;
+  }
+  return res;
+}
+
+async function seguirProspecto(p: { id: string; etapa: keyof typeof PLAN_SEGUIMIENTO; seg_etapa: string | null; seg_ref: string | null; seg_n: number; first_conversation_id: string }): Promise<"enviado" | "perdido" | null> {
+  const plan = PLAN_SEGUIMIENTO[p.etapa];
+  const conv = await leerConv(p.first_conversation_id);
+  if (!conv?.canal?.activo) return null;
+  // El chat tiene que estar en manos del bot: ni tomado por una persona ni con alguien escribiendo.
+  const { data: cv } = await db().from("chat_conversaciones").select("bot_atiende").eq("id", conv.id).maybeSingle();
+  if (cv && (cv as { bot_atiende?: boolean }).bot_atiende === false) return null;
+  const s = await leerSesion(conv);
+  if (s.paso === "humano") return null;
+  const { data: humano } = await db().from("chat_mensajes").select("id").eq("conversacion_id", conv.id).eq("from_me", true)
+    .or("autor_usuario_id.not.is.null,desde_celular.eq.true").neq("tipo", "nota").gte("created_at", new Date(Date.now() - HUMANO_MS).toISOString()).limit(1);
+  if ((humano ?? []).length) return null;
+
+  // El reloj corre desde el último mensaje del cliente, y solo si el último en hablar fue el bot.
+  const { data: ult } = await db().from("chat_mensajes").select("from_me, created_at").eq("conversacion_id", conv.id)
+    .not("tipo", "in", "(nota,sistema,reaccion)").order("created_at", { ascending: false }).limit(40);
+  const filas = (ult ?? []) as { from_me: boolean; created_at: string }[];
+  if (!filas.length || !filas[0].from_me) return null;
+  const ref = filas.find((m) => !m.from_me)?.created_at ?? filas[filas.length - 1].created_at;
+  const n = p.seg_etapa === p.etapa && p.seg_ref && Date.parse(p.seg_ref) === Date.parse(ref) ? p.seg_n : 0;
+  const horas = (Date.now() - Date.parse(ref)) / 3_600_000;
+  const proximo = (k: number) => (k < 2 ? new Date(Date.parse(ref) + plan.horas[k] * 3_600_000) : new Date(Date.parse(ref) + plan.perdido * 3_600_000)).toISOString();
+  // Lo que viene se ve en la tarjeta del CRM (Próxima acción): "Bot: 2.º seguimiento 15:30" o "Bot: pasa a Perdido".
+  const proximaAccion = (k: number) => {
+    const iso = proximo(k);
+    const f = new Date(iso);
+    const horaTxt = f.toLocaleTimeString("es-PY", { timeZone: "America/Asuncion", hour: "2-digit", minute: "2-digit", hour12: false });
+    return {
+      seg_proximo_at: iso,
+      proxima_accion: k < 2 ? `Bot: ${k + 1}.º seguimiento ${horaTxt}` : `Bot: pasa a Perdido ${horaTxt}`,
+      fecha_proxima_accion: f.toLocaleDateString("en-CA", { timeZone: "America/Asuncion" }),
+    };
+  };
+  const guardar = (cambios: Record<string, unknown>) => db().from("crm_prospectos").update({ seg_etapa: p.etapa, seg_ref: ref, ...cambios }).eq("id", p.id);
+  const nota = (texto: string, tipo: "sistema" | "cambio_etapa" = "sistema") =>
+    db().from("crm_notas").insert({ empresa_id: conv.empresa_id, prospecto_id: p.id, tipo, texto, usuario_nombre: "Bot vendedor" });
+
+  // Sin respuesta después de los 2 seguimientos → Perdido (el pedido sin pago se anula).
+  if (n >= 2 && horas >= plan.perdido) {
+    let extra = "";
+    if (p.etapa === "FALTA_COMPROBANTE") {
+      const fin = await ultimaFinalizada(conv.id);
+      let q = db().from("pedidos_mostrador").select("id, numero").eq("conversacion_id", conv.id).eq("origen", "whatsapp").eq("estado", "whatsapp")
+        .eq("forma_pago", "transferencia").neq("pago_estado", "comprobante");
+      if (fin) q = q.gt("creado_at", fin);
+      const { data: peds } = await q;
+      for (const ped of (peds ?? []) as { id: string; numero: number }[]) {
+        await db().from("pedidos_mostrador").update({
+          estado: "anulado", anulado_at: new Date().toISOString(), anulado_por_nombre: "Bot vendedor",
+          motivo_anulacion: "Sin pago: no mandó el comprobante", updated_at: new Date().toISOString(),
+        }).eq("id", ped.id).eq("estado", "whatsapp");
+        extra += ` Anuló la reserva del pedido P-${String(ped.numero).padStart(4, "0")}.`;
+      }
+      if (s.pedido_id) { s.pedido_id = null; s.paso = "charla"; await guardarSesion(s); }
+    }
+    await db().from("crm_prospectos").update({ etapa: "PERDIDO", motivo_perdida: "No contestó los seguimientos", seg_proximo_at: null, proxima_accion: null, fecha_proxima_accion: null }).eq("id", p.id);
+    await nota(`El bot lo pasó a Perdido: no contestó en ${plan.perdido} h ni a los 2 seguimientos.${extra}`, "cambio_etapa");
+    return "perdido";
+  }
+  if (n >= 2 || horas < plan.horas[n]) {
+    // Solo se escribe si cambió algo (si no, el prospecto "se actualizaría" cada 5 minutos).
+    if (!(p.seg_etapa === p.etapa && p.seg_ref && Date.parse(p.seg_ref) === Date.parse(ref) && p.seg_n === n)) await guardar({ seg_n: n, ...proximaAccion(n) });
+    return null;
+  }
+  // Solo de 9 a 21 h (Paraguay): fuera de horario espera a la mañana.
+  const h = horaPY();
+  if (h < SEGUIMIENTO_HORARIO[0] || h >= SEGUIMIENTO_HORARIO[1]) return null;
+
+  const cfg = await configDe(conv);
+  if (!cfg) return null;
+  const categorias = await categoriasVisibles(conv.empresa_id);
+  let texto = await redactarSeguimiento(cfg, categorias, conv.id, p.etapa, plan.objetivo[n]);
+  if (!texto) return null;
+  let foto: { url: string; nombre: string } | undefined;
+  if (p.etapa === "BIENVENIDA" && n === 1) {
+    const [prod] = (await productosVendibles(conv.empresa_id, { categorias: categorias.map((c) => c.id) }, 20)).filter((x) => /^https?:\/\//i.test(x.imagen_url ?? ""));
+    if (prod) foto = { url: prod.imagen_url!, nombre: `${prod.nombre}.jpg` };
+  }
+  if (p.etapa === "FALTA_COMPROBANTE" && n === 1 && cfg.cuentas.length) texto += `\n\n${textoCuentas(cfg.cuentas)}`;
+  // Se marca antes de mandar: si dos pasadas se cruzan, no sale dos veces.
+  const { data: tomado } = await db().from("crm_prospectos").update({ seg_etapa: p.etapa, seg_ref: ref, seg_n: n + 1, seg_ultimo_at: new Date().toISOString(), ...proximaAccion(n + 1) })
+    .eq("id", p.id).eq("seg_n", p.seg_n).select("id");
+  if (!(tomado ?? []).length) return null;
+  await enviar(conv, texto, foto);
+  const nombres: Record<string, string> = { BIENVENIDA: "Bienvenida", NEGOCIANDO: "Negociando", DATOS_ENTREGA: "Datos de entrega", FALTA_COMPROBANTE: "Falta comprobante" };
+  await nota(`El bot mandó el ${n + 1}.º seguimiento de ${nombres[p.etapa]}: "${texto.split("\n")[0].slice(0, 160)}"`);
+  return "enviado";
 }
