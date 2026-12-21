@@ -133,7 +133,8 @@ function Burbuja({ m, url, cita, onResponder, onVerImagen, onIrA, onReintentar, 
         ) : null}
 
         {/* Contenido según el tipo */}
-        {m.tipo === "imagen" || m.tipo === "sticker" ? (
+        {/* Una foto mandada "como documento" (PNG/JPG sin comprimir, típico de capturas y comprobantes) también se ve. */}
+        {m.tipo === "imagen" || m.tipo === "sticker" || (m.tipo === "documento" && /^image\//i.test(m.media_mime ?? "")) ? (
           <div className="space-y-1.5">
             {url && !imgError ? (
               <button type="button" className="block max-w-full cursor-zoom-in border-0 bg-transparent p-0" onClick={() => onVerImagen(url, archivo)}>

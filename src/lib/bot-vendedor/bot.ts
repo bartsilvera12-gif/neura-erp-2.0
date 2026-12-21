@@ -278,10 +278,13 @@ async function pasarAHumano(conv: Conv, s: Sesion, aviso: string) {
 // ── Historia del chat → mensajes para Claude ─────────────────────────────────
 type FilaMsg = { id: string; from_me: boolean; tipo: string; contenido: string | null; media_path: string | null; media_mime?: string | null; created_at: string };
 
+/** Una foto que llegó "como documento" (PNG/JPG sin comprimir: capturas, comprobantes). */
+const esFotoDocumento = (m: FilaMsg) => m.tipo === "documento" && /^image\/(jpeg|png|webp|gif)/i.test(m.media_mime ?? "");
+
 function textoDe(m: FilaMsg): string {
   const c = (m.contenido ?? "").trim();
   if (m.tipo === "ubicacion") return `[El cliente compartió su ubicación: ${c}]`;
-  if (m.tipo === "imagen" || (CARTELES.has(c) && c === "[imagen]"))
+  if (m.tipo === "imagen" || esFotoDocumento(m) || (CARTELES.has(c) && c === "[imagen]"))
     return c && !CARTELES.has(c) ? `[El cliente mandó una foto con el texto: ${c}]` : "[El cliente mandó una foto]";
   if (m.tipo === "audio" || c === "[audio]") return "[El cliente mandó un audio: no podés escucharlo, pedile que lo escriba]";
   if (m.tipo === "video" || c === "[video]") return "[El cliente mandó un video]";
@@ -335,7 +338,7 @@ async function historia(convId: string): Promise<{ mensajes: Anthropic.Beta.Beta
   // La última foto que mandó el cliente (de la última media hora) va como imagen: así el bot ve qué
   // producto es ("¿este tienen?") en vez de pedirle el nombre.
   const fotoReciente = [...filas].reverse().find(
-    (m) => !m.from_me && m.tipo === "imagen" && m.media_path && Date.now() - Date.parse(m.created_at) < 30 * 60_000,
+    (m) => !m.from_me && (m.tipo === "imagen" || esFotoDocumento(m)) && m.media_path && Date.now() - Date.parse(m.created_at) < 30 * 60_000,
   );
   const imagen = fotoReciente ? await imagenDelChat(fotoReciente) : null;
   const mensajes: { role: "user" | "assistant"; content: Anthropic.Beta.BetaContentBlockParam[] }[] = [];
