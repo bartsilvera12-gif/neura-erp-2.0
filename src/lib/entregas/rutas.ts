@@ -33,11 +33,23 @@ type FilaParada = {
 type FilaPedido = {
   id: string; empresa_id: string; numero: number; estado: string; total: number; nota: string | null; cliente_nombre: string | null;
   contacto_telefono: string | null; entrega: string | null; direccion: string | null; ubicacion: string | null;
-  forma_pago: string | null; pago_estado: string | null; conversacion_id: string | null;
+  forma_pago: string | null; pago_estado: string | null; sena_pct?: number | null; conversacion_id: string | null;
   comprobante_lectura: { verificacion?: { ok?: boolean } } | null; creado_at: string;
 };
 const COLS_PEDIDO =
-  "id, empresa_id, numero, estado, total, nota, cliente_nombre, contacto_telefono, entrega, direccion, ubicacion, forma_pago, pago_estado, conversacion_id, comprobante_lectura, creado_at";
+  "id, empresa_id, numero, estado, total, nota, cliente_nombre, contacto_telefono, entrega, direccion, ubicacion, forma_pago, pago_estado, sena_pct, conversacion_id, comprobante_lectura, creado_at";
+
+/** Lo que falta pagar del pedido al recibirlo: todo si paga al recibir; si transfirió una parte, el saldo. */
+async function senaTienda(empresaId: string): Promise<number> {
+  const { data } = await db().from("bot_vendedor_config").select("sena_pct").eq("empresa_id", empresaId).maybeSingle();
+  return Math.min(100, Math.max(1, Math.round(Number((data as { sena_pct?: number } | null)?.sena_pct) || 100)));
+}
+function saldoPedido(p: { total: number; forma_pago: string | null; sena_pct?: number | null }, senaDefault: number): number {
+  const total = Number(p.total);
+  if (p.forma_pago !== "transferencia") return total;
+  const pct = Math.min(100, Math.max(1, Math.round(Number(p.sena_pct ?? senaDefault) || 100)));
+  return pct >= 100 ? 0 : total - Math.ceil((total * pct) / 100);
+}
 
 /** "-25.28,-57.63" → [lat, lng] */
 export function coordenadas(u: string | null | undefined): [number, number] | null {
@@ -332,16 +344,18 @@ export async function rutaPorToken(tk: string): Promise<(RutaPublica & { id: str
     .eq("ruta_id", ruta.id)
     .order("secuencia");
   type P = { id: string; secuencia: number; estado: EstadoParada; motivo: string | null; llego_at: string | null; pedido: (FilaPedido & { items: { cantidad: number; producto_nombre: string; orden: number }[] }) | null };
+  const senaDef = await senaTienda(ruta.empresa_id);
   const paradas = ((ps ?? []) as unknown as P[]).filter((p) => p.pedido).map((p): ParadaPublica => {
     const ped = p.pedido!;
     const envio = envioDeNota(ped.nota);
-    const pagaTotal = ped.forma_pago !== "transferencia";
+    const saldo = saldoPedido(ped, senaDef);
+    const pagaTotal = saldo > 0;
     return {
       id: p.id, secuencia: p.secuencia, estado: p.estado, motivo: p.motivo, llego_at: p.llego_at, etiqueta: etiquetaPedido(ped.numero),
       cliente: ped.cliente_nombre ?? "Sin nombre", telefono: ped.contacto_telefono, direccion: direccionLegible(ped.direccion),
       ubicacion: coordenadas(ped.ubicacion), nota: ped.nota,
       items: [...(ped.items ?? [])].sort((a, b) => a.orden - b.orden).map((i) => ({ cantidad: Number(i.cantidad), nombre: i.producto_nombre })),
-      cobrar: (pagaTotal ? Number(ped.total) : 0) + (envio?.monto ?? 0), envio, paga_total: pagaTotal,
+      cobrar: saldo + (envio?.monto ?? 0), envio, paga_total: pagaTotal,
     };
   });
   return { ...ruta, tienda: await nombreTienda(ruta.empresa_id), paradas };
@@ -484,13 +498,13 @@ export async function seguimientoPorToken(tk: string): Promise<SeguimientoPublic
   if (!TOKEN_ENTREGA_RE.test(tk)) return null;
   const { data } = await db()
     .from("entregas_paradas")
-    .select("estado, motivo, en_camino_at, entregado_at, llego_at, empresa_id, ruta:entregas_rutas!ruta_id(repartidor, estado, ubic_lat, ubic_lng, ubic_at), pedido:pedidos_mostrador!pedido_id(numero, cliente_nombre, creado_at, comprobante_at, direccion, ubicacion, nota, total, forma_pago, items:pedido_mostrador_items(cantidad, producto_nombre, orden))")
+    .select("estado, motivo, en_camino_at, entregado_at, llego_at, empresa_id, ruta:entregas_rutas!ruta_id(repartidor, estado, ubic_lat, ubic_lng, ubic_at), pedido:pedidos_mostrador!pedido_id(numero, cliente_nombre, creado_at, comprobante_at, direccion, ubicacion, nota, total, forma_pago, sena_pct, items:pedido_mostrador_items(cantidad, producto_nombre, orden))")
     .eq("seguimiento_token", tk)
     .maybeSingle();
   type F = {
     estado: EstadoParada; motivo: string | null; en_camino_at: string | null; entregado_at: string | null; llego_at: string | null; empresa_id: string;
     ruta: { repartidor: string; estado: string; ubic_lat: number | null; ubic_lng: number | null; ubic_at: string | null } | null;
-    pedido: { numero: number; cliente_nombre: string | null; creado_at: string; comprobante_at: string | null; direccion: string | null; ubicacion: string | null; nota: string | null; total: number; forma_pago: string | null; items: { cantidad: number; producto_nombre: string; orden: number }[] } | null;
+    pedido: { numero: number; cliente_nombre: string | null; creado_at: string; comprobante_at: string | null; direccion: string | null; ubicacion: string | null; nota: string | null; total: number; forma_pago: string | null; sena_pct: number | null; items: { cantidad: number; producto_nombre: string; orden: number }[] } | null;
   };
   const f = data as unknown as F | null;
   if (!f?.pedido || !f.ruta) return null;
@@ -508,7 +522,7 @@ export async function seguimientoPorToken(tk: string): Promise<SeguimientoPublic
         : null,
     destino: coordenadas(f.pedido.ubicacion),
     envio: envioDeNota(f.pedido.nota),
-    paga_al_recibir: (f.pedido.forma_pago !== "transferencia" ? Number(f.pedido.total) : 0) + (envioDeNota(f.pedido.nota)?.monto ?? 0),
+    paga_al_recibir: saldoPedido(f.pedido, await senaTienda(f.empresa_id)) + (envioDeNota(f.pedido.nota)?.monto ?? 0),
     total: Number(f.pedido.total),
     whatsapp_tienda: await whatsappTienda(f.empresa_id),
     items: [...(f.pedido.items ?? [])].sort((a, b) => a.orden - b.orden).map((i) => ({ cantidad: Number(i.cantidad), nombre: i.producto_nombre })),

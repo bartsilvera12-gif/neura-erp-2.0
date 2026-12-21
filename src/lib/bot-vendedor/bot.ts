@@ -564,9 +564,20 @@ export const HERRAMIENTAS: Anthropic.Beta.BetaToolUnion[] = [
           type: "boolean",
           description: "true si este pedido se paga COMPLETO por transferencia aunque la tienda cobre seña (por ejemplo, envío al interior por encomienda, si las instrucciones de la tienda lo dicen). false en los demás casos.",
         },
+        pago_mitad: {
+          type: "boolean",
+          description: "true SOLO si las instrucciones de la tienda permiten pagar la mitad como segunda opción, el cliente no quiso pagar el total por adelantado y ACEPTÓ transferir el 50% ahora y el resto al recibir. false en los demás casos.",
+        },
       },
-      ["nombre", "entrega", "direccion", "forma_pago", "nota", "factura_nombre", "factura_ruc", "pago_total"],
+      ["nombre", "entrega", "direccion", "forma_pago", "nota", "factura_nombre", "factura_ruc", "pago_total", "pago_mitad"],
     ),
+    strict: true,
+  },
+  {
+    name: "pagar_mitad",
+    description:
+      "El cliente YA tiene un pedido registrado esperando el pago y no quiere transferir el total: si las instrucciones de la tienda lo permiten y ACEPTÓ la segunda opción, el pedido pasa a pagarse 50% ahora y el resto al recibir. Devuelve cuánto transferir.",
+    input_schema: obj({}, []),
     strict: true,
   },
   {
@@ -709,19 +720,40 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
       // Pedido que se paga completo (ej. encomienda al interior): la verificación del comprobante (181)
       // espera el total, no la seña.
       const total = input.pago_total === true && pago === "transferencia";
-      if (total && senaPct(cfg) < 100) {
-        const { error: e } = await db().from("pedidos_mostrador").update({ sena_pct: 100 }).eq("id", ped.id);
+      // Segunda opción de pago: la mitad ahora y el resto al recibir (la verificación espera el 50%).
+      const mitad = !total && input.pago_mitad === true && pago === "transferencia";
+      const pct = total ? 100 : mitad ? 50 : senaPct(cfg);
+      if (pct !== senaPct(cfg)) {
+        const { error: e } = await db().from("pedidos_mostrador").update({ sena_pct: pct }).eq("id", ped.id);
         if (e) console.error("[bot-vendedor] sena_pct", e.message);
       }
+      const sena = Math.ceil((Number(ped.total) * pct) / 100);
       return {
         pedido: ped.etiqueta,
         total: gs(Number(ped.total)),
         siguiente: pago === "transferencia"
-          ? (senaPct(cfg) < 100 && !total
-            ? `Pedile que transfiera la seña de ${gs(montoSena(cfg, Number(ped.total)))} (${senaPct(cfg)}% del total) y que mande la foto del comprobante por este chat. El saldo, ${gs(Number(ped.total) - montoSena(cfg, Number(ped.total)))}, lo paga al recibir. Datos para transferir:\n${textoCuentas(cfg.cuentas)}`
+          ? (pct < 100
+            ? `Pedile que transfiera ${gs(sena)} (${pct}% del total) y que mande la foto del comprobante por este chat. El resto, ${gs(Number(ped.total) - sena)}, lo paga al recibir. Datos para transferir:\n${textoCuentas(cfg.cuentas)}`
             : `Pasale los datos para transferir el total y pedile la foto del comprobante por este chat:\n${textoCuentas(cfg.cuentas)}`) +
             `\nIMPORTANTE: el pedido ${ped.etiqueta} todavía NO está confirmado. Decile que quedó RESERVADO con ese número y que se confirma apenas nos llegue el comprobante. No digas "pedido confirmado" ni uses 🎉 todavía. El plazo de entrega se cuenta desde que paga.`
           : "Confirmale el pedido con su número y contale que lo preparamos y le avisamos por acá.",
+      };
+    }
+    case "pagar_mitad": {
+      if (!s.pedido_id) return { error: "No hay un pedido esperando el pago en esta charla." };
+      const { data: ped } = await db().from("pedidos_mostrador").select("id, numero, total, estado, forma_pago, pago_estado")
+        .eq("id", s.pedido_id).maybeSingle();
+      const p = ped as { id: string; numero: number; total: number; estado: string; forma_pago: string | null; pago_estado: string | null } | null;
+      if (!p || p.estado !== "whatsapp" || p.forma_pago !== "transferencia") return { error: "Ese pedido ya no está esperando una transferencia." };
+      if (p.pago_estado === "comprobante") return { error: "Ese pedido ya tiene el comprobante: no se cambia." };
+      const { error: e } = await db().from("pedidos_mostrador").update({ sena_pct: 50 }).eq("id", p.id);
+      if (e) return { error: "No se pudo cambiar el pago." };
+      const total = Number(p.total);
+      const ahora = Math.ceil(total / 2);
+      const etiqueta = `P-${String(p.numero).padStart(4, "0")}`;
+      return {
+        pedido: etiqueta,
+        siguiente: `Listo: ${etiqueta} se paga ${gs(ahora)} ahora (50%) y ${gs(total - ahora)} al recibir, más el envío. Pasale los datos para transferir y pedile la foto del comprobante:\n${textoCuentas(cfg.cuentas)}`,
       };
     }
     case "pasar_a_humano": {
