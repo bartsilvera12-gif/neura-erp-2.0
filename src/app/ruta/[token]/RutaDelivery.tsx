@@ -4,11 +4,11 @@
  * La hoja de ruta en el celular del delivery: paradas en orden, cómo llegar, a quién llamar, cuánto
  * cobrar, y los botones Salgo para allá → Entregado / No se pudo. Se refresca sola cada 30 s.
  */
-import { useCallback, useEffect, useState } from "react";
-import { Bike, CheckCircle2, ChevronDown, Loader2, MapPin, Navigation, Phone, TriangleAlert, XCircle } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Bike, CheckCircle2, ChevronDown, Loader2, LocateFixed, MapPin, Navigation, Phone, TriangleAlert, XCircle } from "lucide-react";
 
 type Parada = {
-  id: string; secuencia: number; estado: "asignado" | "en_camino" | "entregado" | "no_entregado"; motivo: string | null; etiqueta: string;
+  id: string; secuencia: number; estado: "asignado" | "en_camino" | "entregado" | "no_entregado"; motivo: string | null; llego_at: string | null; etiqueta: string;
   cliente: string; telefono: string | null; direccion: string | null; ubicacion: [number, number] | null; nota: string | null;
   items: { cantidad: number; nombre: string }[]; cobrar: number; envio: { gratis: boolean; monto: number | null } | null; paga_total: boolean;
 };
@@ -22,6 +22,70 @@ async function api<T>(token: string, init?: RequestInit): Promise<T> {
   const j = (await r.json().catch(() => null)) as { ok: boolean; data?: T; error?: { message: string } } | null;
   if (!r.ok || !j?.ok) throw new Error(j?.error?.message ?? "No se pudo conectar");
   return j.data as T;
+}
+
+/**
+ * Comparte la ubicación del celular mientras la página está abierta (receta 197): cada 15 s o al
+ * moverse más de ~40 m. Pide mantener la pantalla prendida (Wake Lock) porque con el celular
+ * bloqueado el navegador deja de mandar la ubicación. La elección queda guardada en el celular.
+ */
+function useCompartirUbicacion(token: string, activa: boolean) {
+  const clave = `neura.ruta.gps.${token}`;
+  const [estado, setEstado] = useState<"apagado" | "pidiendo" | "activo" | "denegado" | "sin_gps">("apagado");
+  const ultimo = useRef<{ lat: number; lng: number; t: number } | null>(null);
+  const watch = useRef<number | null>(null);
+  const lock = useRef<{ release: () => Promise<void> } | null>(null);
+
+  const detener = useCallback(() => {
+    if (watch.current != null) navigator.geolocation.clearWatch(watch.current);
+    watch.current = null;
+    void lock.current?.release().catch(() => {});
+    lock.current = null;
+  }, []);
+
+  const iniciar = useCallback(() => {
+    if (!("geolocation" in navigator)) return setEstado("sin_gps");
+    if (watch.current != null) return;
+    setEstado("pidiendo");
+    try { localStorage.setItem(clave, "1"); } catch { /* modo privado */ }
+    const wl = (navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } }).wakeLock;
+    void wl?.request("screen").then((l) => { lock.current = l; }).catch(() => {});
+    watch.current = navigator.geolocation.watchPosition(
+      (pos) => {
+        setEstado("activo");
+        const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+        const u = ultimo.current;
+        const lejos = !u || Math.hypot((lat - u.lat) * 111_000, (lng - u.lng) * 101_000) > 40;
+        if (!lejos && u && Date.now() - u.t < 15_000) return;
+        ultimo.current = { lat, lng, t: Date.now() };
+        void fetch(`/api/publico/ruta/${token}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ accion: "ubicacion", lat, lng, precision: Math.round(accuracy) }),
+        }).catch(() => {});
+      },
+      (e) => { setEstado(e.code === e.PERMISSION_DENIED ? "denegado" : "activo"); if (e.code === e.PERMISSION_DENIED) detener(); },
+      { enableHighAccuracy: true, maximumAge: 10_000, timeout: 30_000 },
+    );
+  }, [clave, detener, token]);
+
+  // Si ya la había activado en este celular, sigue al volver a abrir el link.
+  useEffect(() => {
+    if (!activa) { detener(); return; }
+    try { if (localStorage.getItem(clave) === "1") iniciar(); } catch { /* modo privado */ }
+    return detener;
+  }, [activa, clave, iniciar, detener]);
+  // El Wake Lock se suelta al cambiar de app: se vuelve a pedir al volver.
+  useEffect(() => {
+    const vis = () => {
+      if (document.visibilityState === "visible" && watch.current != null && !lock.current) {
+        const wl = (navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } }).wakeLock;
+        void wl?.request("screen").then((l) => { lock.current = l; }).catch(() => {});
+      }
+    };
+    document.addEventListener("visibilitychange", vis);
+    return () => document.removeEventListener("visibilitychange", vis);
+  }, []);
+  return { estado, iniciar };
 }
 
 export function RutaDelivery({ token, color }: { token: string; color: string }) {
@@ -38,6 +102,7 @@ export function RutaDelivery({ token, color }: { token: string; color: string })
       setCargando(false);
     }
   }, [token]);
+  const gps = useCompartirUbicacion(token, ruta?.estado === "activa");
   useEffect(() => {
     void cargar();
     const id = setInterval(() => { if (document.visibilityState === "visible") void cargar(); }, 30_000);
@@ -88,14 +153,25 @@ export function RutaDelivery({ token, color }: { token: string; color: string })
             <Navigation className="h-4 w-4" /> Ver todo el recorrido en Google Maps
           </a>
         ) : null}
+        {ruta.estado === "activa" ? (
+          gps.estado === "activo" ? (
+            <p className="flex items-center gap-2 rounded-2xl bg-blue-50 p-3 text-sm text-blue-900"><LocateFixed className="h-4 w-4 shrink-0" /> Compartiendo tu ubicación: el cliente te ve en el mapa. Dejá esta pantalla abierta.</p>
+          ) : gps.estado === "denegado" ? (
+            <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">El celular no dio permiso de ubicación. Activalo en los ajustes del navegador para que el cliente te vea en el mapa.</p>
+          ) : gps.estado === "sin_gps" ? null : (
+            <button type="button" onClick={gps.iniciar} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-blue-200 bg-blue-50 text-sm font-semibold text-blue-800">
+              {gps.estado === "pidiendo" ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />} Compartir mi ubicación con los clientes
+            </button>
+          )
+        ) : null}
         {error ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{error}</p> : null}
-        {ruta.paradas.map((p) => <TarjetaParada key={p.id} token={token} p={p} activa={ruta.estado === "activa"} onCambio={cargar} />)}
+        {ruta.paradas.map((p) => <TarjetaParada key={p.id} token={token} p={p} activa={ruta.estado === "activa"} onCambio={cargar} alSalir={gps.iniciar} />)}
       </main>
     </div>
   );
 }
 
-function TarjetaParada({ token, p, activa, onCambio }: { token: string; p: Parada; activa: boolean; onCambio: () => Promise<void> }) {
+function TarjetaParada({ token, p, activa, onCambio, alSalir }: { token: string; p: Parada; activa: boolean; onCambio: () => Promise<void>; alSalir: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fallo, setFallo] = useState(false);
@@ -103,7 +179,9 @@ function TarjetaParada({ token, p, activa, onCambio }: { token: string; p: Parad
   const [abierta, setAbierta] = useState(p.estado === "asignado" || p.estado === "en_camino");
   const cerrada = p.estado === "entregado" || p.estado === "no_entregado";
 
-  async function marcar(accion: "en_camino" | "entregado" | "no_entregado") {
+  async function marcar(accion: "en_camino" | "llegue" | "entregado" | "no_entregado") {
+    // Al salir hacia un cliente arranca el GPS (es un toque del delivery: el celular puede pedir permiso).
+    if (accion === "en_camino") alSalir();
     setBusy(accion);
     setError(null);
     try {
@@ -178,11 +256,20 @@ function TarjetaParada({ token, p, activa, onCambio }: { token: string; p: Parad
                 {busy === "en_camino" ? <Loader2 className="h-5 w-5 animate-spin" /> : <Bike className="h-5 w-5" />} Salgo para allá
               </button>
             ) : (
+              <div className="space-y-2">
+                {p.llego_at ? (
+                  <p className="flex items-center justify-center gap-1.5 text-sm font-semibold text-emerald-700"><CheckCircle2 className="h-4 w-4" /> Le avisamos que llegaste</p>
+                ) : (
+                  <button type="button" className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border-2 border-blue-600 bg-white text-base font-bold text-blue-700 disabled:opacity-60" onClick={() => void marcar("llegue")} disabled={!!busy}>
+                    {busy === "llegue" ? <Loader2 className="h-5 w-5 animate-spin" /> : <MapPin className="h-5 w-5" />} Llegué: avisar al cliente
+                  </button>
+                )}
               <div className="grid grid-cols-[1fr_auto] gap-2">
                 <button type="button" className="flex min-h-14 items-center justify-center gap-2 rounded-xl bg-emerald-600 text-base font-bold text-white shadow-sm disabled:opacity-60" onClick={() => void marcar("entregado")} disabled={!!busy}>
                   {busy === "entregado" ? <Loader2 className="h-5 w-5 animate-spin" /> : <CheckCircle2 className="h-5 w-5" />} Entregado
                 </button>
                 <button type="button" className="min-h-14 rounded-xl border border-rose-200 bg-white px-4 text-sm font-semibold text-rose-700" onClick={() => setFallo(true)} disabled={!!busy}>No se pudo</button>
+              </div>
               </div>
             )
           ) : null}
