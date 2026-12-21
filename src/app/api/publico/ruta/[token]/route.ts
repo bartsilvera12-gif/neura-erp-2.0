@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
   if (!permitirIp(`ruta:${ip(req)}`, 120, 60_000)) return error("Demasiados pedidos, probá en un momento", 429);
   const ruta = await rutaPorToken(token);
   if (!ruta) return error("Ruta no encontrada", 404);
-  const { id: _id, empresa_id: _e, ...publica } = ruta;
+  const { id: _id, empresa_id: _e, repartidor_id: _r, ...publica } = ruta;
   return NextResponse.json({ ok: true, data: publica }, { headers: SIN_CACHE });
 }
 

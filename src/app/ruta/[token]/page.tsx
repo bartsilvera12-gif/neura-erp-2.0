@@ -4,7 +4,7 @@
  */
 import type { Metadata, Viewport } from "next";
 import { clienteConfig } from "@/cliente.config";
-import { RutaDelivery } from "./RutaDelivery";
+import { PanelDelivery } from "@/modules/entregas/PanelDelivery";
 
 export const dynamic = "force-dynamic";
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#ffffff" };
@@ -12,5 +12,5 @@ export const metadata: Metadata = { title: "Hoja de ruta", robots: { index: fals
 
 export default async function RutaPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  return <RutaDelivery token={token} color={clienteConfig.color} />;
+  return <PanelDelivery fuente={{ tipo: "ruta", token }} color={clienteConfig.color} />;
 }

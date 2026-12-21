@@ -18,10 +18,10 @@ import { EncabezadoPagina } from "@/components/EncabezadoPagina";
 import { fechaHora } from "@/lib/fecha/paraguay";
 import { formatGs } from "@/modules/caja/lib";
 import { BOTON, BOTON_PRIMARIO } from "@/modules/rrhh/ui";
-import { ArmarRuta, HojasDeRuta } from "@/modules/pedidos-mostrador/RutasDelivery";
-import { ESTADOS_PEDIDO_MOSTRADOR, type HojaDeRuta, type PedidoMostrador } from "@/modules/pedidos-mostrador/tipos";
+import { ArmarRuta, Deliverys, HojasDeRuta } from "@/modules/pedidos-mostrador/RutasDelivery";
+import { ESTADOS_PEDIDO_MOSTRADOR, type HojaDeRuta, type Repartidor, type PedidoMostrador } from "@/modules/pedidos-mostrador/tipos";
 
-type Lista = { ahora: string; pedidos: PedidoMostrador[]; rutas?: HojaDeRuta[]; repartidores?: { nombre: string; telefono: string | null }[] };
+type Lista = { ahora: string; pedidos: PedidoMostrador[]; rutas?: HojaDeRuta[]; repartidores?: Repartidor[] };
 const cantTxt = (n: number) => Number(n).toLocaleString("es-PY", { maximumFractionDigits: 3 });
 const mapa = (u: string) => {
   const m = u.match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
@@ -399,6 +399,7 @@ export default function PedidosWhatsappPage() {
   const desde = arrastrando ? columnaDe(arrastrando) : null;
   const permitido = (hacia: ColumnaId) => !!arrastrando && !!desde && desde !== hacia && "accion" in movimiento(arrastrando, desde, hacia);
   const [armarRuta, setArmarRuta] = useState<string[] | null>(null);
+  const [verDeliverys, setVerDeliverys] = useState(false);
   const paraReparto = pedidos.filter(vaAReparto);
 
   async function mover(p: PedidoMostrador, accion: "aprobar_pago" | "a_caja") {
@@ -476,7 +477,8 @@ export default function PedidosWhatsappPage() {
             </DragOverlay>
           </DndContext>
           <p className="text-xs text-slate-500">Arrastrá un pedido a la columna siguiente: a <b>Por preparar</b> para aprobar el pago a mano, a <b>En reparto</b> para sumarlo a una hoja de ruta, o a <b>Caja</b> si retira en el local. Tocalo para ver el detalle.</p>
-          <HojasDeRuta rutas={lista.rutas ?? []} onCambio={() => void cargar()} />
+          <HojasDeRuta rutas={lista.rutas ?? []} onCambio={() => void cargar()} onDeliverys={() => setVerDeliverys(true)} />
+          {verDeliverys ? <Deliverys repartidores={lista.repartidores ?? []} onClose={() => setVerDeliverys(false)} onCambio={() => void cargar()} /> : null}
           {armarRuta ? (
             <ArmarRuta
               pedidos={paraReparto}

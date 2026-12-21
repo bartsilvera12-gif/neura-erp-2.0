@@ -73,9 +73,11 @@ export type EntregaRutaPedido = {
   parada_id: string; ruta_id: string; ruta_numero: number; repartidor: string; estado: EstadoParadaRuta;
   motivo: string | null; en_camino_at: string | null; entregado_at: string | null;
 };
+/** Receta 198: un delivery con su página fija (link = /delivery/<token>). */
+export type Repartidor = { id: string; nombre: string; telefono: string | null; activo: boolean; link: string };
 /** Una hoja de ruta, para el tablero. */
 export type HojaDeRuta = {
-  id: string; numero: number; repartidor: string; repartidor_telefono: string | null; estado: string; creado_at: string;
+  id: string; numero: number; repartidor: string; repartidor_id: string | null; repartidor_telefono: string | null; estado: string; creado_at: string;
   creado_por_nombre: string | null; link: string; paradas: { pedido_id: string; etiqueta: string; cliente: string; estado: EstadoParadaRuta }[];
 };
 

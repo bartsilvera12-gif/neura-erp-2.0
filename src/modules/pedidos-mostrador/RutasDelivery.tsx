@@ -1,56 +1,67 @@
 "use client";
 
 /**
- * Hojas de ruta del delivery (receta 196), en Caja › Pedidos de WhatsApp:
- *   ArmarRuta   → elegir lo preparado con envío + el delivery; devuelve el link para mandarle.
- *   HojasDeRuta → las rutas de hoy y ayer, con su avance, el link y "Anular".
+ * Reparto (recetas 196–198), en Caja › Pedidos de WhatsApp:
+ *   ArmarRuta   → elegir lo preparado con envío + el delivery. La ruta le aparece sola en su página fija.
+ *   HojasDeRuta → las rutas de hoy y ayer, con su avance, "Ver" y "Anular".
+ *   Deliverys   → alta de deliverys y el link fijo de cada uno (se manda una sola vez).
  */
 import { useState } from "react";
-import { Bike, CheckCircle2, Copy, ExternalLink, Loader2, MapPin, MessageCircle, Route, TriangleAlert, X } from "lucide-react";
+import { Bike, CheckCircle2, Copy, ExternalLink, Loader2, MapPin, MessageCircle, Pencil, Plus, RefreshCw, Route, TriangleAlert, Users, X } from "lucide-react";
 import { CapaModal, ALTO_MAX_MODAL } from "@/components/CapaModal";
 import { apiFetch } from "@/lib/api/client-fetch";
 import { fechaHora } from "@/lib/fecha/paraguay";
 import { BOTON, BOTON_PRIMARIO } from "@/modules/rrhh/ui";
-import type { HojaDeRuta, PedidoMostrador } from "@/modules/pedidos-mostrador/tipos";
+import type { HojaDeRuta, PedidoMostrador, Repartidor } from "@/modules/pedidos-mostrador/tipos";
 
 const INPUT = "min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm focus:border-[var(--brand)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-100)]";
+const ICONO = "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900";
 
-/** wa.me del delivery con el link (si hay teléfono); si no, WhatsApp elige el contacto. */
-function waDelivery(telefono: string | null | undefined, repartidor: string, link: string) {
-  const tel = (telefono ?? "").replace(/\D/g, "").replace(/^0(9\d{8})$/, "595$1");
-  const texto = `Hola ${repartidor}! Tu hoja de ruta de hoy: ${link}\nEn cada cliente tocá "Salgo para allá" cuando arranques y "Entregado" al dejarlo.`;
+/** wa.me del delivery con el link de su página (si hay teléfono; si no, WhatsApp elige el contacto). */
+function waDelivery(r: { nombre: string; telefono: string | null; link: string }) {
+  const tel = (r.telefono ?? "").replace(/\D/g, "").replace(/^0(9\d{8})$/, "595$1");
+  const texto =
+    `Hola ${r.nombre.split(" ")[0]}! Este es tu link de entregas: ${r.link}\n` +
+    `Guardalo (Compartir › Agregar a inicio): ahí te aparecen solas las rutas que te armamos. En cada cliente tocá "Salgo para allá", "Llegué" y "Entregado".`;
   return `https://wa.me/${tel}?text=${encodeURIComponent(texto)}`;
 }
 
-function BotonCopiar({ texto }: { texto: string }) {
+function BotonCopiar({ texto, chico = false }: { texto: string; chico?: boolean }) {
   const [hecho, setHecho] = useState(false);
+  const copiar = () => void navigator.clipboard.writeText(texto).then(() => { setHecho(true); setTimeout(() => setHecho(false), 1600); });
+  if (chico) {
+    return (
+      <button type="button" className={ICONO} onClick={copiar} aria-label="Copiar link" title="Copiar link">
+        {hecho ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+      </button>
+    );
+  }
   return (
-    <button type="button" className={BOTON} onClick={() => { void navigator.clipboard.writeText(texto).then(() => { setHecho(true); setTimeout(() => setHecho(false), 1600); }); }}>
+    <button type="button" className={BOTON} onClick={copiar}>
       {hecho ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />} {hecho ? "Copiado" : "Copiar link"}
     </button>
   );
 }
 
+// ── Armar ruta ───────────────────────────────────────────────────────────────
 export function ArmarRuta({ pedidos, elegidos, repartidores, onClose, onListo }: {
   pedidos: PedidoMostrador[];
   elegidos: string[];
-  repartidores: { nombre: string; telefono: string | null }[];
+  repartidores: Repartidor[];
   onClose: () => void;
   onListo: () => void;
 }) {
+  const activos = repartidores.filter((r) => r.activo);
   const [marcados, setMarcados] = useState<Set<string>>(() => new Set(elegidos));
-  const [repartidor, setRepartidor] = useState(repartidores[0]?.nombre ?? "");
-  const [telefono, setTelefono] = useState(repartidores[0]?.telefono ?? "");
+  const [repId, setRepId] = useState<string>(activos.length === 1 ? activos[0].id : "");
+  const [nuevo, setNuevo] = useState(!activos.length);
+  const [nombre, setNombre] = useState("");
+  const [telefono, setTelefono] = useState("");
   const [ordenar, setOrdenar] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [creada, setCreada] = useState<{ ruta: HojaDeRuta; link: string } | null>(null);
+  const [creada, setCreada] = useState<HojaDeRuta | null>(null);
 
-  function elegirRepartidor(nombre: string) {
-    setRepartidor(nombre);
-    const r = repartidores.find((x) => x.nombre.toLowerCase() === nombre.trim().toLowerCase());
-    if (r?.telefono) setTelefono(r.telefono);
-  }
   function alternar(id: string) {
     setMarcados((m) => { const n = new Set(m); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   }
@@ -58,11 +69,15 @@ export function ArmarRuta({ pedidos, elegidos, repartidores, onClose, onListo }:
     setBusy(true);
     setError(null);
     try {
-      const r = await apiFetch<{ ruta: HojaDeRuta; link: string }>("/api/pedidos-mostrador/whatsapp/rutas", {
+      const r = await apiFetch<{ ruta: HojaDeRuta }>("/api/pedidos-mostrador/whatsapp/rutas", {
         method: "POST",
-        body: JSON.stringify({ pedidos: pedidos.filter((p) => marcados.has(p.id)).map((p) => p.id), repartidor, telefono: telefono || null, ordenar }),
+        body: JSON.stringify({
+          pedidos: pedidos.filter((p) => marcados.has(p.id)).map((p) => p.id),
+          ...(nuevo ? { repartidor: nombre, telefono: telefono || null } : { repartidor_id: repId }),
+          ordenar,
+        }),
       });
-      setCreada(r);
+      setCreada(r.ruta);
       onListo();
     } catch (e) {
       setError((e as Error).message);
@@ -70,30 +85,36 @@ export function ArmarRuta({ pedidos, elegidos, repartidores, onClose, onListo }:
       setBusy(false);
     }
   }
+  const delivery = creada ? repartidores.find((r) => r.id === creada.repartidor_id) ?? null : null;
+  const listo = marcados.size > 0 && (nuevo ? nombre.trim().length > 0 : !!repId);
 
   return (
     <CapaModal onClose={onClose}>
       <div className={`w-full max-w-lg ${ALTO_MAX_MODAL} space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl`} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3">
-          <p className="flex items-center gap-2 text-base font-bold text-slate-900"><Route className="h-5 w-5 text-[var(--brand)]" /> {creada ? `Hoja de ruta ${creada.ruta.numero} lista` : "Mandar a reparto"}</p>
+          <p className="flex items-center gap-2 text-base font-bold text-slate-900"><Route className="h-5 w-5 text-[var(--brand)]" /> {creada ? `Ruta ${creada.numero} lista` : "Mandar a reparto"}</p>
           <button type="button" onClick={onClose} className="rounded-full p-1 text-slate-400 hover:text-slate-700" aria-label="Cerrar"><X className="h-5 w-5" /></button>
         </div>
 
         {creada ? (
           <div className="space-y-3">
-            <p className="text-sm text-slate-600">
-              {creada.ruta.paradas.length} {creada.ruta.paradas.length === 1 ? "entrega" : "entregas"} para <b>{creada.ruta.repartidor}</b>. Mandale este link: ahí ve sus paradas en orden y las va marcando.
-              Cuando toca <b>Salgo para allá</b>, al cliente le llega por WhatsApp el link para seguir su pedido.
+            <p className="flex items-start gap-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>Ya le aparece a <b>{creada.repartidor}</b> en su página de entregas: no hace falta mandarle nada.</span>
             </p>
             <ol className="space-y-1 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
-              {creada.ruta.paradas.map((p, i) => <li key={p.pedido_id}><b className="tabular-nums">{i + 1}.</b> {p.etiqueta} · {p.cliente}</li>)}
+              {creada.paradas.map((p, i) => <li key={p.pedido_id}><b className="tabular-nums">{i + 1}.</b> {p.etiqueta} · {p.cliente}</li>)}
             </ol>
-            <p className="break-all rounded-xl border border-slate-200 p-2 font-mono text-xs text-slate-600">{creada.link}</p>
-            <div className="flex flex-wrap gap-2">
-              <a className={BOTON_PRIMARIO} href={waDelivery(creada.ruta.repartidor_telefono, creada.ruta.repartidor, creada.link)} target="_blank" rel="noreferrer"><MessageCircle className="h-4 w-4" /> Mandar por WhatsApp</a>
-              <BotonCopiar texto={creada.link} />
-              <a className={BOTON} href={creada.link} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" /> Abrir</a>
-            </div>
+            {delivery ? (
+              <div className="space-y-2 border-t border-slate-100 pt-3">
+                <p className="text-xs text-slate-500">¿Es la primera vez que reparte? Mandale su link (se guarda una sola vez):</p>
+                <div className="flex flex-wrap gap-2">
+                  <a className={BOTON} href={waDelivery(delivery)} target="_blank" rel="noreferrer"><MessageCircle className="h-4 w-4" /> Mandarle su link</a>
+                  <BotonCopiar texto={delivery.link} />
+                </div>
+              </div>
+            ) : null}
+            <div className="flex justify-end"><button type="button" className={BOTON_PRIMARIO} onClick={onClose}>Listo</button></div>
           </div>
         ) : (
           <>
@@ -118,25 +139,35 @@ export function ArmarRuta({ pedidos, elegidos, repartidores, onClose, onListo }:
               </ul>
             ) : <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">No hay pedidos con envío listos para salir.</p>}
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1 text-sm font-semibold text-slate-700">
-                Delivery
-                <input className={INPUT} list="repartidores-usados" value={repartidor} maxLength={80} placeholder="Nombre" onChange={(e) => elegirRepartidor(e.target.value)} />
-                <datalist id="repartidores-usados">{repartidores.map((r) => <option key={r.nombre} value={r.nombre} />)}</datalist>
-              </label>
-              <label className="space-y-1 text-sm font-semibold text-slate-700">
-                Su WhatsApp (opcional)
-                <input className={INPUT} inputMode="tel" value={telefono} maxLength={30} placeholder="0981 123456" onChange={(e) => setTelefono(e.target.value)} />
-              </label>
+            <div className="space-y-2">
+              <p className="text-sm font-semibold text-slate-700">¿Quién lo lleva?</p>
+              <div className="flex flex-wrap gap-2">
+                {activos.map((r) => (
+                  <button key={r.id} type="button" onClick={() => { setRepId(r.id); setNuevo(false); }}
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold ring-1 transition ${!nuevo && repId === r.id ? "bg-[var(--brand)] text-white ring-[var(--brand)]" : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-50"}`}>
+                    <Bike className="h-4 w-4" /> {r.nombre}
+                  </button>
+                ))}
+                <button type="button" onClick={() => setNuevo(true)}
+                  className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold ring-1 ${nuevo ? "bg-slate-900 text-white ring-slate-900" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`}>
+                  <Plus className="h-4 w-4" /> Nuevo
+                </button>
+              </div>
+              {nuevo ? (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input className={INPUT} value={nombre} maxLength={80} placeholder="Nombre del delivery" onChange={(e) => setNombre(e.target.value)} />
+                  <input className={INPUT} inputMode="tel" value={telefono} maxLength={30} placeholder="Su WhatsApp (opcional)" onChange={(e) => setTelefono(e.target.value)} />
+                </div>
+              ) : null}
             </div>
             <label className="flex items-center gap-2 text-sm text-slate-700">
               <input type="checkbox" className="h-4 w-4 accent-[var(--brand)]" checked={ordenar} onChange={(e) => setOrdenar(e.target.checked)} />
-              Ordenar las paradas por cercanía (según la ubicación de cada cliente)
+              Ordenar las paradas por cercanía
             </label>
             {error ? <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : null}
             <div className="flex justify-end gap-2">
               <button type="button" className={BOTON} onClick={onClose} disabled={busy}>Cancelar</button>
-              <button type="button" className={BOTON_PRIMARIO} onClick={() => void crear()} disabled={busy || !marcados.size || !repartidor.trim()}>
+              <button type="button" className={BOTON_PRIMARIO} onClick={() => void crear()} disabled={busy || !listo}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Route className="h-4 w-4" />} Armar ruta ({marcados.size})
               </button>
             </div>
@@ -147,13 +178,13 @@ export function ArmarRuta({ pedidos, elegidos, repartidores, onClose, onListo }:
   );
 }
 
+// ── Hojas de ruta ────────────────────────────────────────────────────────────
 const PUNTO: Record<string, string> = { asignado: "bg-slate-300", en_camino: "bg-blue-500", entregado: "bg-emerald-500", no_entregado: "bg-rose-500" };
 
-export function HojasDeRuta({ rutas, onCambio }: { rutas: HojaDeRuta[]; onCambio: () => void }) {
+export function HojasDeRuta({ rutas, onCambio, onDeliverys }: { rutas: HojaDeRuta[]; onCambio: () => void; onDeliverys: () => void }) {
   const [anulando, setAnulando] = useState<HojaDeRuta | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!rutas.length) return null;
 
   async function anular(r: HojaDeRuta) {
     setBusy(true);
@@ -171,23 +202,32 @@ export function HojasDeRuta({ rutas, onCambio }: { rutas: HojaDeRuta[]; onCambio
 
   return (
     <section id="hojas-de-ruta" className="scroll-mt-4 space-y-2">
-      <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-[0.08em] text-slate-600"><Route className="h-4 w-4" /> Hojas de ruta</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-[0.08em] text-slate-600"><Route className="h-4 w-4" /> Hojas de ruta</h2>
+        <button type="button" className={BOTON} onClick={onDeliverys}><Users className="h-4 w-4" /> Deliverys y sus links</button>
+      </div>
+      {!rutas.length ? <p className="rounded-2xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">Todavía no hay rutas. Mandá lo preparado a reparto.</p> : null}
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {rutas.map((r) => {
           const hechas = r.paradas.filter((p) => p.estado === "entregado").length;
-          const camino = r.paradas.filter((p) => p.estado === "en_camino").length;
+          const camino = r.paradas.some((p) => p.estado === "en_camino");
           return (
-            <article key={r.id} className="min-w-0 space-y-2 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
+            <article key={r.id} className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate font-bold text-slate-900">Ruta {r.numero} · {r.repartidor}</p>
                   <p className="text-xs text-slate-500">{fechaHora(r.creado_at)}{r.creado_por_nombre ? ` · ${r.creado_por_nombre}` : ""}</p>
                 </div>
-                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${r.estado === "activa" ? "bg-blue-50 text-blue-700" : "bg-emerald-50 text-emerald-700"}`}>
-                  {r.estado === "activa" ? (camino ? <span className="inline-flex items-center gap-1"><Bike className="h-3 w-3" /> En camino</span> : "Activa") : "Terminada"}
+                <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${r.estado !== "activa" ? "bg-emerald-50 text-emerald-700" : camino ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-600"}`}>
+                  {r.estado !== "activa" ? "Terminada" : camino ? <><Bike className="h-3 w-3" /> En camino</> : "Por salir"}
                 </span>
               </div>
-              <p className="text-sm text-slate-700"><b className="tabular-nums">{hechas}/{r.paradas.length}</b> entregados</p>
+              <div className="flex items-center gap-3">
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                  <div className="h-full rounded-full bg-emerald-500" style={{ width: `${r.paradas.length ? (hechas / r.paradas.length) * 100 : 0}%` }} />
+                </div>
+                <span className="shrink-0 text-xs font-semibold tabular-nums text-slate-600">{hechas}/{r.paradas.length} entregados</span>
+              </div>
               <div className="flex flex-wrap gap-1">
                 {r.paradas.map((p) => (
                   <span key={p.pedido_id} title={`${p.etiqueta} · ${p.cliente}`} className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-2 py-0.5 text-[11px] text-slate-600 ring-1 ring-slate-200">
@@ -195,31 +235,139 @@ export function HojasDeRuta({ rutas, onCambio }: { rutas: HojaDeRuta[]; onCambio
                   </span>
                 ))}
               </div>
-              {r.estado === "activa" ? (
-                anulando?.id === r.id ? (
-                  <div className="space-y-2 rounded-xl bg-rose-50 p-2.5 text-sm text-rose-900">
-                    <p>¿Anular la ruta {r.numero}? Lo que no salió vuelve a Por preparar y el link deja de andar.</p>
-                    {error ? <p className="text-rose-700">{error}</p> : null}
-                    <div className="flex gap-2">
-                      <button type="button" className={BOTON} onClick={() => setAnulando(null)} disabled={busy}>Volver</button>
-                      <button type="button" className={`${BOTON} border-rose-300 text-rose-700`} onClick={() => void anular(r)} disabled={busy}>
-                        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <TriangleAlert className="h-4 w-4" />} Anular
-                      </button>
-                    </div>
+              {anulando?.id === r.id ? (
+                <div className="space-y-2 rounded-xl bg-rose-50 p-2.5 text-sm text-rose-900">
+                  <p>¿Anular la ruta {r.numero}? Lo que no salió vuelve a Por preparar.</p>
+                  {error ? <p className="text-rose-700">{error}</p> : null}
+                  <div className="flex gap-2">
+                    <button type="button" className={BOTON} onClick={() => setAnulando(null)} disabled={busy}>Volver</button>
+                    <button type="button" className={`${BOTON} border-rose-300 text-rose-700`} onClick={() => void anular(r)} disabled={busy}>
+                      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <TriangleAlert className="h-4 w-4" />} Anular
+                    </button>
                   </div>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    <a className={BOTON} href={waDelivery(r.repartidor_telefono, r.repartidor, r.link)} target="_blank" rel="noreferrer"><MessageCircle className="h-4 w-4" /> WhatsApp</a>
-                    <BotonCopiar texto={r.link} />
-                    <a className={BOTON} href={r.link} target="_blank" rel="noreferrer" aria-label="Abrir la ruta"><ExternalLink className="h-4 w-4" /></a>
-                    <button type="button" className={`${BOTON} text-rose-700`} onClick={() => setAnulando(r)} aria-label="Anular la ruta"><X className="h-4 w-4" /></button>
-                  </div>
-                )
-              ) : null}
+                </div>
+              ) : (
+                <div className="mt-auto flex items-center gap-2 border-t border-slate-100 pt-2.5">
+                  <a className={`${BOTON} flex-1 justify-center`} href={r.link} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" /> Ver ruta</a>
+                  {r.estado === "activa" ? (
+                    <button type="button" className={`${ICONO} hover:border-rose-200 hover:text-rose-700`} onClick={() => setAnulando(r)} aria-label="Anular la ruta" title="Anular la ruta"><X className="h-4 w-4" /></button>
+                  ) : null}
+                </div>
+              )}
             </article>
           );
         })}
       </div>
     </section>
+  );
+}
+
+// ── Deliverys ────────────────────────────────────────────────────────────────
+export function Deliverys({ repartidores, onClose, onCambio }: { repartidores: Repartidor[]; onClose: () => void; onCambio: () => void }) {
+  const [editando, setEditando] = useState<Repartidor | "nuevo" | null>(repartidores.length ? null : "nuevo");
+  const [nombre, setNombre] = useState("");
+  const [telefono, setTelefono] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  function abrir(r: Repartidor | "nuevo") {
+    setEditando(r);
+    setNombre(r === "nuevo" ? "" : r.nombre);
+    setTelefono(r === "nuevo" ? "" : r.telefono ?? "");
+    setError(null);
+  }
+  async function guardar(cuerpo: Record<string, unknown>, clave: string) {
+    setBusy(clave);
+    setError(null);
+    try {
+      await apiFetch("/api/pedidos-mostrador/whatsapp/repartidores", { method: "POST", body: JSON.stringify(cuerpo) });
+      setEditando(null);
+      onCambio();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <CapaModal onClose={onClose}>
+      <div className={`w-full max-w-lg ${ALTO_MAX_MODAL} space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl`} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="flex items-center gap-2 text-base font-bold text-slate-900"><Users className="h-5 w-5 text-[var(--brand)]" /> Deliverys</p>
+            <p className="mt-0.5 text-sm text-slate-500">Cada uno tiene su link fijo: se lo mandás una vez y ahí le aparecen solas las rutas.</p>
+          </div>
+          <button type="button" onClick={onClose} className="rounded-full p-1 text-slate-400 hover:text-slate-700" aria-label="Cerrar"><X className="h-5 w-5" /></button>
+        </div>
+        <ul className="space-y-2">
+          {repartidores.map((r) => (
+            <li key={r.id} className={`rounded-xl border border-slate-200 p-3 ${r.activo ? "" : "opacity-60"}`}>
+              {editando !== "nuevo" && editando?.id === r.id ? (
+                <FormDelivery nombre={nombre} telefono={telefono} setNombre={setNombre} setTelefono={setTelefono} busy={busy === r.id}
+                  onCancelar={() => setEditando(null)} onGuardar={() => void guardar({ id: r.id, nombre, telefono: telefono || null }, r.id)} />
+              ) : (
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-700"><Bike className="h-5 w-5" /></span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold text-slate-900">{r.nombre}{r.activo ? "" : " · inactivo"}</p>
+                    <p className="truncate text-xs text-slate-500">{r.telefono || "Sin WhatsApp"}</p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {r.activo ? (
+                      <>
+                        <a className={ICONO} href={waDelivery(r)} target="_blank" rel="noreferrer" aria-label="Mandarle su link por WhatsApp" title="Mandarle su link por WhatsApp"><MessageCircle className="h-4 w-4" /></a>
+                        <BotonCopiar texto={r.link} chico />
+                        <a className={ICONO} href={r.link} target="_blank" rel="noreferrer" aria-label="Abrir su página" title="Abrir su página"><ExternalLink className="h-4 w-4" /></a>
+                      </>
+                    ) : null}
+                    <button type="button" className={ICONO} onClick={() => abrir(r)} aria-label="Editar" title="Editar"><Pencil className="h-4 w-4" /></button>
+                  </div>
+                </div>
+              )}
+              {editando !== "nuevo" && editando?.id === r.id ? (
+                <div className="mt-2 flex flex-wrap gap-2 border-t border-slate-100 pt-2">
+                  <button type="button" className={BOTON} disabled={!!busy} onClick={() => void guardar({ id: r.id, regenerar: true }, `reg-${r.id}`)}
+                    title="El link anterior deja de andar">
+                    {busy === `reg-${r.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Link nuevo
+                  </button>
+                  <button type="button" className={`${BOTON} ${r.activo ? "text-rose-700" : ""}`} disabled={!!busy} onClick={() => void guardar({ id: r.id, activo: !r.activo }, `act-${r.id}`)}>
+                    {r.activo ? "Desactivar" : "Activar"}
+                  </button>
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        {editando === "nuevo" ? (
+          <div className="rounded-xl border border-slate-200 p-3">
+            <FormDelivery nombre={nombre} telefono={telefono} setNombre={setNombre} setTelefono={setTelefono} busy={busy === "nuevo"}
+              onCancelar={repartidores.length ? () => setEditando(null) : undefined} onGuardar={() => void guardar({ nombre, telefono: telefono || null }, "nuevo")} />
+          </div>
+        ) : (
+          <button type="button" className={`${BOTON} w-full justify-center`} onClick={() => abrir("nuevo")}><Plus className="h-4 w-4" /> Agregar delivery</button>
+        )}
+        {error ? <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : null}
+      </div>
+    </CapaModal>
+  );
+}
+
+function FormDelivery({ nombre, telefono, setNombre, setTelefono, busy, onCancelar, onGuardar }: {
+  nombre: string; telefono: string; setNombre: (v: string) => void; setTelefono: (v: string) => void; busy: boolean; onCancelar?: () => void; onGuardar: () => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <div className="grid gap-2 sm:grid-cols-2">
+        <input className={INPUT} value={nombre} maxLength={80} placeholder="Nombre" onChange={(e) => setNombre(e.target.value)} />
+        <input className={INPUT} inputMode="tel" value={telefono} maxLength={30} placeholder="WhatsApp (0981 123456)" onChange={(e) => setTelefono(e.target.value)} />
+      </div>
+      <div className="flex justify-end gap-2">
+        {onCancelar ? <button type="button" className={BOTON} onClick={onCancelar} disabled={busy}>Cancelar</button> : null}
+        <button type="button" className={BOTON_PRIMARIO} onClick={onGuardar} disabled={busy || !nombre.trim()}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Guardar
+        </button>
+      </div>
+    </div>
   );
 }

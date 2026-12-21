@@ -1,7 +1,7 @@
 /**
  * Hojas de ruta del delivery (receta 196) — Caja › Pedidos de WhatsApp.
- *   POST { pedidos: [ids], repartidor, telefono?, ordenar } → arma la ruta y devuelve su link
- *        (/ruta/<token>). Lo que estaba "por preparar" pasa a caja, como con "Enviar a caja".
+ *   POST { pedidos: [ids], repartidor_id | repartidor (nombre), telefono?, ordenar } → arma la ruta;
+ *        le aparece sola al delivery en su página fija (/delivery/<token>, receta 198). Lo que estaba "por preparar" pasa a caja, como con "Enviar a caja".
  */
 import { z } from "zod";
 import { withTenant } from "@/lib/api/with-tenant";
@@ -11,7 +11,8 @@ import { crearRuta } from "@/lib/entregas/rutas";
 
 const cuerpo = z.object({
   pedidos: z.array(z.string().uuid()).min(1, "Elegí al menos un pedido").max(60),
-  repartidor: z.string().trim().min(1, "Poné el nombre del delivery").max(80),
+  repartidor_id: z.string().uuid().nullish(),
+  repartidor: z.string().trim().max(80).optional(),
   telefono: z.string().trim().max(30).nullish(),
   ordenar: z.boolean().default(true),
 });

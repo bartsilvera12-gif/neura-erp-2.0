@@ -10,7 +10,7 @@ import { ok, ERR } from "@/lib/api/responses";
 import { falloRpc } from "@/modules/inventario/server/rpc";
 import { firmarAdjuntosChat } from "@/lib/conversaciones/servidor";
 import { urlBase } from "@/lib/usuarios/cuentas";
-import { entregasDePedidos, listarRutas, repartidoresUsados, type EntregaDePedido } from "@/lib/entregas/rutas";
+import { entregasDePedidos, listarRutas, listarRepartidores, type EntregaDePedido } from "@/lib/entregas/rutas";
 
 export const dynamic = "force-dynamic";
 
@@ -28,12 +28,13 @@ export const GET = withTenant(
     const [entregas, rutas, repartidores] = await Promise.all([
       entregasDePedidos(ctx.empresaId, lista.pedidos.map((p) => p.id)),
       listarRutas(ctx.empresaId),
-      repartidoresUsados(ctx.empresaId),
+      listarRepartidores(ctx.empresaId),
     ]);
     for (const p of lista.pedidos) p.entrega_ruta = entregas.get(p.id) ?? null;
     const base = urlBase(req);
     const conLink = rutas.map(({ token, ...r }) => ({ ...r, link: `${base}/ruta/${token}` }));
-    return ok({ ...lista, rutas: conLink, repartidores }, { headers: { "Cache-Control": "no-store" } });
+    const deliverys = repartidores.map(({ token, ...r }) => ({ ...r, link: `${base}/delivery/${token}` }));
+    return ok({ ...lista, rutas: conLink, repartidores: deliverys }, { headers: { "Cache-Control": "no-store" } });
   },
   { permiso: "pedidos_mostrador" },
 );

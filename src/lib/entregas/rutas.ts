@@ -154,7 +154,7 @@ export async function entregasDePedidos(empresaId: string, pedidoIds: string[]):
 }
 
 export type RutaResumen = {
-  id: string; numero: number; repartidor: string; repartidor_telefono: string | null; estado: string; token: string; creado_at: string;
+  id: string; numero: number; repartidor: string; repartidor_id: string | null; repartidor_telefono: string | null; estado: string; token: string; creado_at: string;
   creado_por_nombre: string | null; paradas: { pedido_id: string; etiqueta: string; cliente: string; estado: EstadoParada }[];
 };
 
@@ -163,7 +163,7 @@ export async function listarRutas(empresaId: string): Promise<RutaResumen[]> {
   const desde = new Date(Date.now() - 2 * 86_400_000).toISOString();
   const { data, error } = await db()
     .from("entregas_rutas")
-    .select("id, numero, repartidor, repartidor_telefono, estado, token, creado_at, creado_por_nombre, paradas:entregas_paradas(pedido_id, secuencia, estado, pedido:pedidos_mostrador!pedido_id(numero, cliente_nombre))")
+    .select("id, numero, repartidor, repartidor_id, repartidor_telefono, estado, token, creado_at, creado_por_nombre, paradas:entregas_paradas(pedido_id, secuencia, estado, pedido:pedidos_mostrador!pedido_id(numero, cliente_nombre))")
     .eq("empresa_id", empresaId)
     .or(`estado.eq.activa,creado_at.gte.${desde}`)
     .neq("estado", "anulada")
@@ -183,14 +183,55 @@ export async function listarRutas(empresaId: string): Promise<RutaResumen[]> {
 }
 
 /** Nombres y teléfonos de los deliverys que ya se usaron (para elegir rápido). */
-export async function repartidoresUsados(empresaId: string): Promise<{ nombre: string; telefono: string | null }[]> {
-  const { data } = await db().from("entregas_rutas").select("repartidor, repartidor_telefono").eq("empresa_id", empresaId).order("creado_at", { ascending: false }).limit(100);
-  const vistos = new Map<string, { nombre: string; telefono: string | null }>();
-  for (const f of (data ?? []) as { repartidor: string; repartidor_telefono: string | null }[]) {
-    const k = f.repartidor.trim().toLowerCase();
-    if (!vistos.has(k)) vistos.set(k, { nombre: f.repartidor.trim(), telefono: f.repartidor_telefono });
+// ── Deliverys (receta 198): cada uno con su página fija /delivery/<token> ─────
+export type Repartidor = { id: string; nombre: string; telefono: string | null; activo: boolean; token: string };
+
+export async function listarRepartidores(empresaId: string): Promise<Repartidor[]> {
+  const { data, error } = await db().from("entregas_repartidores").select("id, nombre, telefono, activo, token").eq("empresa_id", empresaId).order("nombre");
+  if (error) {
+    if (!/entregas_repartidores/.test(error.message)) console.error("[entregas] repartidores", error.message);
+    return [];
   }
-  return [...vistos.values()].slice(0, 12);
+  return (data ?? []) as Repartidor[];
+}
+
+const telLimpio = (t: string | null | undefined) => t?.replace(/[^\d+]/g, "") || null;
+
+/** Alta o cambio de un delivery. `regenerar` = link nuevo (el viejo deja de andar). */
+export async function guardarRepartidor(
+  empresaId: string,
+  input: { id?: string | null; nombre?: string; telefono?: string | null; activo?: boolean; regenerar?: boolean },
+): Promise<{ ok: true; repartidor: Repartidor } | { ok: false; mensaje: string }> {
+  const cambios: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (input.nombre !== undefined) cambios.nombre = input.nombre.trim();
+  if (input.telefono !== undefined) cambios.telefono = telLimpio(input.telefono);
+  if (input.activo !== undefined) cambios.activo = input.activo;
+  if (input.regenerar) cambios.token = token();
+  const q = input.id
+    ? db().from("entregas_repartidores").update(cambios).eq("empresa_id", empresaId).eq("id", input.id)
+    : db().from("entregas_repartidores").insert({ ...cambios, empresa_id: empresaId, token: token() });
+  const { data, error } = await q.select("id, nombre, telefono, activo, token").maybeSingle();
+  if (error) return { ok: false, mensaje: /duplicate|unique/i.test(error.message) ? "Ya hay un delivery con ese nombre" : "No se pudo guardar el delivery" };
+  if (!data) return { ok: false, mensaje: "Delivery no encontrado" };
+  return { ok: true, repartidor: data as Repartidor };
+}
+
+/** El delivery de la ruta: el elegido, o uno por nombre (si no existe, se crea con su página). */
+async function resolverRepartidor(empresaId: string, input: { repartidor_id?: string | null; repartidor?: string; telefono?: string | null }): Promise<Repartidor | string> {
+  if (input.repartidor_id) {
+    const { data } = await db().from("entregas_repartidores").select("id, nombre, telefono, activo, token").eq("empresa_id", empresaId).eq("id", input.repartidor_id).maybeSingle();
+    return (data as Repartidor | null) ?? "Ese delivery ya no existe";
+  }
+  const nombre = input.repartidor?.trim();
+  if (!nombre) return "Elegí el delivery";
+  const lista = await listarRepartidores(empresaId);
+  const ya = lista.find((r) => r.nombre.trim().toLowerCase() === nombre.toLowerCase());
+  if (ya) {
+    if (input.telefono && telLimpio(input.telefono) !== ya.telefono) await guardarRepartidor(empresaId, { id: ya.id, telefono: input.telefono });
+    return ya;
+  }
+  const r = await guardarRepartidor(empresaId, { nombre, telefono: input.telefono ?? null });
+  return r.ok ? r.repartidor : r.mensaje;
 }
 
 /**
@@ -201,11 +242,13 @@ export async function repartidoresUsados(empresaId: string): Promise<{ nombre: s
 export async function crearRuta(
   empresaId: string,
   quien: { id: string; nombre: string | null },
-  input: { pedidos: string[]; repartidor: string; telefono?: string | null; ordenar: boolean },
+  input: { pedidos: string[]; repartidor_id?: string | null; repartidor?: string; telefono?: string | null; ordenar: boolean },
   aCaja: (pedidoId: string) => Promise<string | null>,
 ): Promise<{ ok: true; ruta: RutaResumen } | { ok: false; mensaje: string }> {
   const ids = [...new Set(input.pedidos)];
   if (!ids.length) return { ok: false, mensaje: "Elegí al menos un pedido" };
+  const rep = await resolverRepartidor(empresaId, input);
+  if (typeof rep === "string") return { ok: false, mensaje: rep };
   const { data, error } = await db().from("pedidos_mostrador").select(COLS_PEDIDO).eq("empresa_id", empresaId).eq("origen", "whatsapp").in("id", ids);
   if (error) return { ok: false, mensaje: "No se pudieron leer los pedidos" };
   const pedidos = ids.map((id) => ((data ?? []) as FilaPedido[]).find((p) => p.id === id)).filter((p): p is FilaPedido => !!p);
@@ -232,7 +275,7 @@ export async function crearRuta(
   let ruta: { id: string } | null = null;
   for (let intento = 0; intento < 3 && !ruta; intento++, numero++) {
     const r = await db().from("entregas_rutas").insert({
-      empresa_id: empresaId, numero, repartidor: input.repartidor.trim(), repartidor_telefono: input.telefono?.replace(/[^\d+]/g, "") || null,
+      empresa_id: empresaId, numero, repartidor: rep.nombre, repartidor_telefono: rep.telefono, repartidor_id: rep.id,
       token: token(), creado_por: quien.id, creado_por_nombre: quien.nombre,
     }).select("id").single();
     if (!r.error) ruta = r.data as { id: string };
@@ -268,7 +311,7 @@ export type ParadaPublica = {
   direccion: string | null; ubicacion: [number, number] | null; nota: string | null; items: { cantidad: number; nombre: string }[];
   cobrar: number; envio: { gratis: boolean; monto: number | null } | null; paga_total: boolean;
 };
-export type RutaPublica = { numero: number; repartidor: string; estado: string; tienda: string; creado_at: string; paradas: ParadaPublica[] };
+export type RutaPublica = { token: string; numero: number; repartidor: string; estado: string; tienda: string; creado_at: string; paradas: ParadaPublica[] };
 
 async function nombreTienda(empresaId: string): Promise<string> {
   const { data } = await db().from("bot_vendedor_config").select("tienda").eq("empresa_id", empresaId).maybeSingle();
@@ -278,10 +321,10 @@ async function nombreTienda(empresaId: string): Promise<string> {
   return (e as { nombre?: string } | null)?.nombre ?? "";
 }
 
-export async function rutaPorToken(tk: string): Promise<(RutaPublica & { id: string; empresa_id: string }) | null> {
+export async function rutaPorToken(tk: string): Promise<(RutaPublica & { id: string; empresa_id: string; repartidor_id: string | null }) | null> {
   if (!TOKEN_ENTREGA_RE.test(tk)) return null;
-  const { data } = await db().from("entregas_rutas").select("id, empresa_id, numero, repartidor, estado, creado_at").eq("token", tk).maybeSingle();
-  const ruta = data as { id: string; empresa_id: string; numero: number; repartidor: string; estado: string; creado_at: string } | null;
+  const { data } = await db().from("entregas_rutas").select("id, empresa_id, token, numero, repartidor, repartidor_id, estado, creado_at").eq("token", tk).maybeSingle();
+  const ruta = data as { id: string; empresa_id: string; token: string; numero: number; repartidor: string; repartidor_id: string | null; estado: string; creado_at: string } | null;
   if (!ruta || ruta.estado === "anulada") return null;
   const { data: ps } = await db()
     .from("entregas_paradas")
@@ -365,9 +408,47 @@ export async function guardarUbicacion(tk: string, lat: number, lng: number, pre
   if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return "Ubicación inválida";
   const { data, error } = await db().from("entregas_rutas")
     .update({ ubic_lat: lat, ubic_lng: lng, ubic_precision: precision, ubic_at: new Date().toISOString() })
-    .eq("token", tk).eq("estado", "activa").select("id");
+    .eq("token", tk).eq("estado", "activa").select("id, repartidor_id");
   if (error) return "No se pudo guardar la ubicación";
-  return (data ?? []).length ? null : "Esta ruta ya está cerrada";
+  const r = ((data ?? []) as { repartidor_id: string | null }[])[0];
+  if (!r) return "Esta ruta ya está cerrada";
+  if (r.repartidor_id) await db().from("entregas_repartidores").update({ ubic_lat: lat, ubic_lng: lng, ubic_precision: precision, ubic_at: new Date().toISOString() }).eq("id", r.repartidor_id);
+  return null;
+}
+
+// ── Público: la página fija del delivery ─────────────────────────────────────
+export type PaginaRepartidor = { nombre: string; tienda: string; rutas: RutaPublica[] };
+
+async function repartidorPorToken(tk: string): Promise<{ id: string; empresa_id: string; nombre: string } | null> {
+  if (!TOKEN_ENTREGA_RE.test(tk)) return null;
+  const { data } = await db().from("entregas_repartidores").select("id, empresa_id, nombre, activo").eq("token", tk).maybeSingle();
+  const r = data as { id: string; empresa_id: string; nombre: string; activo: boolean } | null;
+  return r?.activo ? r : null;
+}
+
+/** Sus rutas activas y las que terminó en las últimas 12 h (para que vea lo hecho del día). */
+export async function paginaRepartidor(tk: string): Promise<PaginaRepartidor | null> {
+  const rep = await repartidorPorToken(tk);
+  if (!rep) return null;
+  const desde = new Date(Date.now() - 12 * 3_600_000).toISOString();
+  const { data } = await db().from("entregas_rutas").select("token")
+    .eq("repartidor_id", rep.id).or(`estado.eq.activa,finalizada_at.gte.${desde}`).neq("estado", "anulada")
+    .order("creado_at", { ascending: true }).limit(10);
+  const rutas = (await Promise.all(((data ?? []) as { token: string }[]).map((r) => rutaPorToken(r.token))))
+    .filter((r): r is NonNullable<typeof r> => !!r)
+    .map(({ id: _i, empresa_id: _e, repartidor_id: _r, ...pub }) => pub);
+  return { nombre: rep.nombre, tienda: await nombreTienda(rep.empresa_id), rutas };
+}
+
+/** La ubicación desde la página fija: queda en el delivery y en todas sus rutas activas. */
+export async function guardarUbicacionRepartidor(tk: string, lat: number, lng: number, precision: number | null): Promise<string | null> {
+  const rep = await repartidorPorToken(tk);
+  if (!rep) return "Delivery no encontrado";
+  if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return "Ubicación inválida";
+  const u = { ubic_lat: lat, ubic_lng: lng, ubic_precision: precision, ubic_at: new Date().toISOString() };
+  await db().from("entregas_repartidores").update(u).eq("id", rep.id);
+  await db().from("entregas_rutas").update(u).eq("repartidor_id", rep.id).eq("estado", "activa");
+  return null;
 }
 
 // ── Público: el cliente ──────────────────────────────────────────────────────
@@ -379,7 +460,22 @@ export type SeguimientoPublico = {
   /** Mientras está en camino: dónde está el delivery (si compartió su ubicación hace poco) y adónde va. */
   delivery: { lat: number; lng: number; at: string } | null;
   destino: [number, number] | null;
+  /** Lo que paga al recibir: el envío (y el pedido, si no lo transfirió). */
+  envio: { gratis: boolean; monto: number | null } | null;
+  paga_al_recibir: number;
+  total: number;
+  /** El WhatsApp de la tienda (el del bot), para "Escribinos". */
+  whatsapp_tienda: string | null;
 };
+
+async function whatsappTienda(empresaId: string): Promise<string | null> {
+  const { data } = await db().from("bot_vendedor_config").select("canal_id").eq("empresa_id", empresaId).maybeSingle();
+  const canal = (data as { canal_id?: string | null } | null)?.canal_id;
+  if (!canal) return null;
+  const { data: c } = await db().from("chat_canales").select("identificador").eq("id", canal).maybeSingle();
+  const t = ((c as { identificador?: string | null } | null)?.identificador ?? "").replace(/\D/g, "");
+  return t.length >= 8 ? t : null;
+}
 
 /** Una ubicación más vieja que esto no se muestra (el delivery cerró el link o se quedó sin señal). */
 const UBIC_VIGENTE_MS = 10 * 60_000;
@@ -388,13 +484,13 @@ export async function seguimientoPorToken(tk: string): Promise<SeguimientoPublic
   if (!TOKEN_ENTREGA_RE.test(tk)) return null;
   const { data } = await db()
     .from("entregas_paradas")
-    .select("estado, motivo, en_camino_at, entregado_at, llego_at, empresa_id, ruta:entregas_rutas!ruta_id(repartidor, estado, ubic_lat, ubic_lng, ubic_at), pedido:pedidos_mostrador!pedido_id(numero, cliente_nombre, creado_at, comprobante_at, direccion, ubicacion, items:pedido_mostrador_items(cantidad, producto_nombre, orden))")
+    .select("estado, motivo, en_camino_at, entregado_at, llego_at, empresa_id, ruta:entregas_rutas!ruta_id(repartidor, estado, ubic_lat, ubic_lng, ubic_at), pedido:pedidos_mostrador!pedido_id(numero, cliente_nombre, creado_at, comprobante_at, direccion, ubicacion, nota, total, forma_pago, items:pedido_mostrador_items(cantidad, producto_nombre, orden))")
     .eq("seguimiento_token", tk)
     .maybeSingle();
   type F = {
     estado: EstadoParada; motivo: string | null; en_camino_at: string | null; entregado_at: string | null; llego_at: string | null; empresa_id: string;
     ruta: { repartidor: string; estado: string; ubic_lat: number | null; ubic_lng: number | null; ubic_at: string | null } | null;
-    pedido: { numero: number; cliente_nombre: string | null; creado_at: string; comprobante_at: string | null; direccion: string | null; ubicacion: string | null; items: { cantidad: number; producto_nombre: string; orden: number }[] } | null;
+    pedido: { numero: number; cliente_nombre: string | null; creado_at: string; comprobante_at: string | null; direccion: string | null; ubicacion: string | null; nota: string | null; total: number; forma_pago: string | null; items: { cantidad: number; producto_nombre: string; orden: number }[] } | null;
   };
   const f = data as unknown as F | null;
   if (!f?.pedido || !f.ruta) return null;
@@ -411,6 +507,10 @@ export async function seguimientoPorToken(tk: string): Promise<SeguimientoPublic
         ? { lat: f.ruta.ubic_lat, lng: f.ruta.ubic_lng, at: f.ruta.ubic_at }
         : null,
     destino: coordenadas(f.pedido.ubicacion),
+    envio: envioDeNota(f.pedido.nota),
+    paga_al_recibir: (f.pedido.forma_pago !== "transferencia" ? Number(f.pedido.total) : 0) + (envioDeNota(f.pedido.nota)?.monto ?? 0),
+    total: Number(f.pedido.total),
+    whatsapp_tienda: await whatsappTienda(f.empresa_id),
     items: [...(f.pedido.items ?? [])].sort((a, b) => a.orden - b.orden).map((i) => ({ cantidad: Number(i.cantidad), nombre: i.producto_nombre })),
   };
 }

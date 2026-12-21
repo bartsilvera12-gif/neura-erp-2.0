@@ -1,8 +1,10 @@
 "use client";
 
 /**
- * La hoja de ruta en el celular del delivery: paradas en orden, cómo llegar, a quién llamar, cuánto
- * cobrar, y los botones Salgo para allá → Entregado / No se pudo. Se refresca sola cada 30 s.
+ * El celular del delivery (recetas 196–198): paradas en orden, cómo llegar, a quién llamar, cuánto
+ * cobrar, y los botones Salgo para allá → Llegué → Entregado / No se pudo. Se refresca sola cada 20 s.
+ *   - /delivery/<token>: su página fija; le aparecen solas las rutas que le arma la tienda.
+ *   - /ruta/<token>: una ruta suelta (links viejos).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bike, CheckCircle2, ChevronDown, Loader2, LocateFixed, MapPin, Navigation, Phone, TriangleAlert, XCircle } from "lucide-react";
@@ -12,13 +14,16 @@ type Parada = {
   cliente: string; telefono: string | null; direccion: string | null; ubicacion: [number, number] | null; nota: string | null;
   items: { cantidad: number; nombre: string }[]; cobrar: number; envio: { gratis: boolean; monto: number | null } | null; paga_total: boolean;
 };
-type Ruta = { numero: number; repartidor: string; estado: string; tienda: string; creado_at: string; paradas: Parada[] };
+type Ruta = { token: string; numero: number; repartidor: string; estado: string; tienda: string; creado_at: string; paradas: Parada[] };
+type Pagina = { nombre: string; tienda: string; rutas: Ruta[] };
+export type FuenteDelivery = { tipo: "ruta" | "repartidor"; token: string };
+const urlDe = (f: FuenteDelivery) => `/api/publico/${f.tipo}/${f.token}`;
 
 const gs = (n: number) => `Gs ${Math.round(n).toLocaleString("es-PY")}`;
 const MOTIVOS = ["No estaba / no atendió", "Dirección equivocada", "Rechazó el pedido", "No llegué a tiempo"];
 
-async function api<T>(token: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(`/api/publico/ruta/${token}`, { ...init, headers: { "Content-Type": "application/json" }, cache: "no-store" });
+async function api<T>(url: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(url, { ...init, headers: { "Content-Type": "application/json" }, cache: "no-store" });
   const j = (await r.json().catch(() => null)) as { ok: boolean; data?: T; error?: { message: string } } | null;
   if (!r.ok || !j?.ok) throw new Error(j?.error?.message ?? "No se pudo conectar");
   return j.data as T;
@@ -29,7 +34,8 @@ async function api<T>(token: string, init?: RequestInit): Promise<T> {
  * moverse más de ~40 m. Pide mantener la pantalla prendida (Wake Lock) porque con el celular
  * bloqueado el navegador deja de mandar la ubicación. La elección queda guardada en el celular.
  */
-function useCompartirUbicacion(token: string, activa: boolean) {
+function useCompartirUbicacion(fuente: FuenteDelivery, activa: boolean) {
+  const token = fuente.token;
   const clave = `neura.ruta.gps.${token}`;
   const [estado, setEstado] = useState<"apagado" | "pidiendo" | "buscando" | "activo" | "denegado" | "sin_gps" | "error">("apagado");
   const [enviado, setEnviado] = useState<number | null>(null);
@@ -57,7 +63,7 @@ function useCompartirUbicacion(token: string, activa: boolean) {
       const lejos = !u || Math.hypot((lat - u.lat) * 111_000, (lng - u.lng) * 101_000) > 40;
       if (!lejos && u && Date.now() - u.t < 15_000) return;
       ultimo.current = { lat, lng, t: Date.now() };
-      void fetch(`/api/publico/ruta/${token}`, {
+      void fetch(urlDe(fuente), {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ accion: "ubicacion", lat, lng, precision: Math.round(accuracy) }),
       }).then((r) => {
@@ -72,7 +78,7 @@ function useCompartirUbicacion(token: string, activa: boolean) {
     // Una primera posición rápida (aunque sea aproximada) y después la precisa, en continuo.
     navigator.geolocation.getCurrentPosition(enviar, fallo, { enableHighAccuracy: false, maximumAge: 60_000, timeout: 15_000 });
     watch.current = navigator.geolocation.watchPosition(enviar, fallo, { enableHighAccuracy: true, maximumAge: 10_000, timeout: 30_000 });
-  }, [clave, detener, token]);
+  }, [clave, detener, fuente]);
 
   // Si ya la había activado en este celular, sigue al volver a abrir el link.
   useEffect(() => {
@@ -94,72 +100,88 @@ function useCompartirUbicacion(token: string, activa: boolean) {
   return { estado, enviado, iniciar };
 }
 
-export function RutaDelivery({ token, color }: { token: string; color: string }) {
-  const [ruta, setRuta] = useState<Ruta | null>(null);
+export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color: string }) {
+  const [pag, setPag] = useState<Pagina | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
   const cargar = useCallback(async () => {
     try {
-      setRuta(await api<Ruta>(token));
+      if (fuente.tipo === "ruta") {
+        const r = await api<Ruta>(urlDe(fuente));
+        setPag({ nombre: r.repartidor, tienda: r.tienda, rutas: [{ ...r, token: fuente.token }] });
+      } else {
+        setPag(await api<Pagina>(urlDe(fuente)));
+      }
       setError(null);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setCargando(false);
     }
-  }, [token]);
-  const gps = useCompartirUbicacion(token, ruta?.estado === "activa");
+  }, [fuente]);
+  const activas = (pag?.rutas ?? []).filter((r) => r.estado === "activa");
+  const gps = useCompartirUbicacion(fuente, activas.length > 0);
   useEffect(() => {
     void cargar();
-    const id = setInterval(() => { if (document.visibilityState === "visible") void cargar(); }, 30_000);
+    const id = setInterval(() => { if (document.visibilityState === "visible") void cargar(); }, 20_000);
     return () => clearInterval(id);
   }, [cargar]);
 
   const estilo = { "--brand": color } as React.CSSProperties;
   if (cargando) return <div className="flex min-h-dvh items-center justify-center bg-slate-50" style={estilo}><Loader2 className="h-6 w-6 animate-spin text-slate-400" /></div>;
-  if (!ruta) {
+  if (!pag) {
+    const noExiste = error === "Ruta no encontrada" || error === "Delivery no encontrado";
     return (
       <div className="flex min-h-dvh items-center justify-center bg-slate-50 p-6 text-center" style={estilo}>
         <div className="max-w-sm space-y-2">
           <TriangleAlert className="mx-auto h-10 w-10 text-amber-500" />
-          <p className="text-lg font-bold text-slate-900">{error === "Ruta no encontrada" ? "Esta hoja de ruta no existe o fue anulada" : "No pudimos cargar la ruta"}</p>
-          <p className="text-sm text-slate-500">Pedile a la tienda el link actualizado.</p>
+          <p className="text-lg font-bold text-slate-900">{noExiste ? (fuente.tipo === "ruta" ? "Esta hoja de ruta no existe o fue anulada" : "Este link ya no está activo") : "No pudimos cargar tus entregas"}</p>
+          <p className="text-sm text-slate-500">{noExiste ? "Pedile a la tienda tu link actualizado." : "Revisá tu conexión: se vuelve a intentar sola."}</p>
         </div>
       </div>
     );
   }
-  const pendientes = ruta.paradas.filter((p) => p.estado === "asignado" || p.estado === "en_camino");
-  const hechas = ruta.paradas.filter((p) => p.estado === "entregado").length;
+  const paradasActivas = activas.flatMap((r) => r.paradas);
+  const pendientes = paradasActivas.filter((p) => p.estado === "asignado" || p.estado === "en_camino");
+  const hechas = paradasActivas.filter((p) => p.estado === "entregado").length;
   const aCobrar = pendientes.reduce((a, p) => a + p.cobrar, 0);
   // Google Maps con todas las paradas que faltan (máx. 10 puntos por link).
   const conMapa = pendientes.filter((p) => p.ubicacion);
   const recorrido = conMapa.length
     ? `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${conMapa[conMapa.length - 1].ubicacion!.join(",")}${conMapa.length > 1 ? `&waypoints=${conMapa.slice(0, -1).slice(0, 9).map((p) => p.ubicacion!.join(",")).join("|")}` : ""}`
     : null;
+  const terminadas = pag.rutas.filter((r) => r.estado !== "activa");
 
   return (
     <div className="min-h-dvh bg-slate-50 pb-10" style={estilo}>
       <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto max-w-xl px-4 py-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{ruta.tienda} · Ruta {ruta.numero}</p>
-          <p className="text-lg font-bold text-slate-900">Hola {ruta.repartidor.split(" ")[0]} 👋</p>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
-            <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${ruta.paradas.length ? (hechas / ruta.paradas.length) * 100 : 0}%` }} />
-          </div>
-          <p className="mt-1 text-xs text-slate-500">
-            {hechas} de {ruta.paradas.length} entregados{aCobrar ? ` · te falta cobrar ${gs(aCobrar)}` : ""}
-          </p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{pag.tienda}{fuente.tipo === "ruta" && pag.rutas[0] ? ` · Ruta ${pag.rutas[0].numero}` : " · Mis entregas"}</p>
+          <p className="text-lg font-bold text-slate-900">Hola {pag.nombre.split(" ")[0]} 👋</p>
+          {paradasActivas.length ? (
+            <>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
+                <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${(hechas / paradasActivas.length) * 100}%` }} />
+              </div>
+              <p className="mt-1 text-xs text-slate-500">{hechas} de {paradasActivas.length} entregados{aCobrar ? ` · te falta cobrar ${gs(aCobrar)}` : ""}</p>
+            </>
+          ) : null}
         </div>
       </header>
       <main className="mx-auto max-w-xl space-y-3 px-4 pt-4">
-        {ruta.estado !== "activa" ? (
-          <p className="rounded-2xl bg-emerald-50 p-4 text-center text-sm font-semibold text-emerald-800">✅ Ruta terminada. ¡Gracias!</p>
+        {!activas.length ? (
+          <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+            <p className="text-3xl">🛵</p>
+            <p className="font-bold text-slate-900">{terminadas.length ? "Terminaste todo por ahora. ¡Gracias!" : "No tenés entregas asignadas"}</p>
+            <p className="text-sm text-slate-500">Cuando la tienda te arme una ruta, aparece acá sola. Esta página se actualiza sola.</p>
+            {fuente.tipo === "repartidor" ? <p className="pt-2 text-xs text-slate-400">Tip: guardala en la pantalla de inicio (Compartir › Agregar a inicio) para abrirla como una app.</p> : null}
+          </div>
         ) : recorrido ? (
           <a href={recorrido} target="_blank" rel="noreferrer" className="flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white text-sm font-semibold text-slate-800 shadow-sm">
             <Navigation className="h-4 w-4" /> Ver todo el recorrido en Google Maps
           </a>
         ) : null}
-        {ruta.estado === "activa" ? (
+        {activas.length ? (
           gps.estado === "activo" ? (
             <p className="flex items-center gap-2 rounded-2xl bg-blue-50 p-3 text-sm text-blue-900"><LocateFixed className="h-4 w-4 shrink-0" /> Compartiendo tu ubicación: el cliente te ve en el mapa. Dejá esta pantalla abierta.</p>
           ) : gps.estado === "buscando" ? (
@@ -177,13 +199,18 @@ export function RutaDelivery({ token, color }: { token: string; color: string })
           )
         ) : null}
         {error ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{error}</p> : null}
-        {ruta.paradas.map((p) => <TarjetaParada key={p.id} token={token} p={p} activa={ruta.estado === "activa"} onCambio={cargar} alSalir={gps.iniciar} />)}
+        {[...activas, ...terminadas].map((r) => (
+          <div key={r.token} className="space-y-3">
+            {pag.rutas.length > 1 ? <p className="pt-1 text-xs font-bold uppercase tracking-wide text-slate-500">Ruta {r.numero}{r.estado !== "activa" ? " · terminada" : ""}</p> : null}
+            {r.paradas.map((p) => <TarjetaParada key={p.id} rutaToken={r.token} p={p} activa={r.estado === "activa"} onCambio={cargar} alSalir={gps.iniciar} />)}
+          </div>
+        ))}
       </main>
     </div>
   );
 }
 
-function TarjetaParada({ token, p, activa, onCambio, alSalir }: { token: string; p: Parada; activa: boolean; onCambio: () => Promise<void>; alSalir: () => void }) {
+function TarjetaParada({ rutaToken, p, activa, onCambio, alSalir }: { rutaToken: string; p: Parada; activa: boolean; onCambio: () => Promise<void>; alSalir: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fallo, setFallo] = useState(false);
@@ -197,7 +224,7 @@ function TarjetaParada({ token, p, activa, onCambio, alSalir }: { token: string;
     setBusy(accion);
     setError(null);
     try {
-      await api(token, { method: "POST", body: JSON.stringify({ parada: p.id, accion, motivo: accion === "no_entregado" ? motivo : null }) });
+      await api(`/api/publico/ruta/${rutaToken}`, { method: "POST", body: JSON.stringify({ parada: p.id, accion, motivo: accion === "no_entregado" ? motivo : null }) });
       setFallo(false);
       await onCambio();
     } catch (e) {
