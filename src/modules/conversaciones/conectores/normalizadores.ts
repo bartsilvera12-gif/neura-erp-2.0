@@ -255,6 +255,9 @@ function baileys(payload: unknown): Normalizado {
     contenido = tarjetas.length ? `Contacto: ${tarjetas.join(" · ")}` : `[${clase.replace(/Message$/, "") || "mensaje"}]`;
   }
   if (!contenido) return VACIO;
+  // Avisos internos de WhatsApp (dejó de compartir la ubicación en vivo, claves de cifrado, mensajes
+  // temporales, ediciones…): no son mensajes de nadie y salían en el chat como "[protocol]".
+  if (!texto && !tipoMedia && tipo === "texto" && /^(protocol|senderKeyDistribution|messageContextInfo|keepInChat|pollUpdate|encReaction|ephemeral|deviceSent|placeholder|botInvoke|edited)/i.test(clase)) return VACIO;
   // Del celular solo interesa lo que se ve en el chat: texto, archivos, ubicación o contactos. Los avisos
   // internos de WhatsApp (protocolMessage, reacciones, etc.) no son mensajes.
   if (delCelular && !texto && !tipoMedia && tipo !== "ubicacion" && !contenido.startsWith("Contacto:")) return VACIO;

@@ -207,6 +207,8 @@ function Burbuja({ m, url, cita, onResponder, onVerImagen, onIrA, onReintentar, 
             </div>
             {m.contenido ? <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.contenido}</p> : null}
           </div>
+        ) : m.tipo === "ubicacion" && coordsDe(m.contenido) ? (
+          <Ubicacion texto={m.contenido!} claro={claro} />
         ) : m.tipo === "plantilla" ? (
           <div>
             <div className={`text-[10px] font-bold uppercase tracking-wide ${claro ? "text-sky-100" : "text-slate-500"}`}>Plantilla</div>
@@ -278,3 +280,44 @@ function Burbuja({ m, url, cita, onResponder, onVerImagen, onIrA, onReintentar, 
 }
 
 export const BurbujaMensaje = memo(Burbuja);
+
+/** "-25.32,-57.66" o "Lugar · -25.32,-57.66" → [lat, lng] */
+function coordsDe(t: string | null | undefined): [number, number] | null {
+  const m = (t ?? "").match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+  return m ? [Number(m[1]), Number(m[2])] : null;
+}
+
+/**
+ * Una ubicación de WhatsApp como tarjeta: un pedacito de mapa (OpenStreetMap) con el pin, el nombre
+ * del lugar si lo mandó, y el botón para abrirla en Google Maps. Antes se veían las coordenadas sueltas.
+ */
+function Ubicacion({ texto, claro }: { texto: string; claro: boolean }) {
+  const [lat, lng] = coordsDe(texto)!;
+  const lugar = texto.split(" · ").length > 1 ? texto.split(" · ")[0].trim() : null;
+  const z = 16;
+  const n = 2 ** z;
+  const sen = Math.sin((lat * Math.PI) / 180);
+  const fx = ((lng + 180) / 360) * n;
+  const fy = (0.5 - Math.log((1 + sen) / (1 - sen)) / (4 * Math.PI)) * n;
+  // 2×2 mosaicos alrededor del punto, recortados a 240×140 con el pin en el centro.
+  const x0 = Math.floor(fx - 0.5);
+  const y0 = Math.floor(fy - 0.5);
+  const ox = (fx - x0) * 256 - 120;
+  const oy = (fy - y0) * 256 - 70;
+  const maps = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+  return (
+    <a href={maps} target="_blank" rel="noreferrer" className="block w-[240px] max-w-full overflow-hidden rounded-lg no-underline">
+      <span className="relative block h-[140px] w-[240px] max-w-full overflow-hidden bg-slate-200">
+        {[0, 1].flatMap((dx) => [0, 1].map((dy) => (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img key={`${dx}-${dy}`} alt="" draggable={false} src={`https://tile.openstreetmap.org/${z}/${x0 + dx}/${y0 + dy}.png`}
+            className="pointer-events-none absolute h-[256px] w-[256px] max-w-none select-none" style={{ left: dx * 256 - ox, top: dy * 256 - oy }} />
+        )))}
+        <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-full text-2xl drop-shadow">📍</span>
+      </span>
+      <span className={`block px-1 pt-1.5 text-sm font-semibold ${claro ? "text-white" : "text-slate-800"}`}>{lugar ?? "Ubicación"}</span>
+      <span className={`block px-1 text-[11px] font-semibold ${claro ? "text-white/80" : "text-[var(--brand)]"}`}>Ver en Google Maps ›</span>
+    </a>
+  );
+}
+
