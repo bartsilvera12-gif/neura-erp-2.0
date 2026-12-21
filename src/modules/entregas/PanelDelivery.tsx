@@ -7,7 +7,7 @@
  *   - /ruta/<token>: una ruta suelta (links viejos).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bike, CheckCircle2, ChevronDown, Loader2, LocateFixed, MapPin, Navigation, Phone, TriangleAlert, XCircle } from "lucide-react";
+import { Bike, CheckCircle2, ChevronDown, Loader2, LocateFixed, MapPin, MessageCircle, Navigation, Phone, TriangleAlert, XCircle } from "lucide-react";
 
 type Parada = {
   id: string; secuencia: number; estado: "asignado" | "en_camino" | "entregado" | "no_entregado"; motivo: string | null; llego_at: string | null; etiqueta: string;
@@ -152,70 +152,115 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
     : null;
   const terminadas = pag.rutas.filter((r) => r.estado !== "activa");
 
+  const proxima = pendientes.find((p) => p.estado === "en_camino") ?? pendientes[0] ?? null;
+  const cerradas = paradasActivas.filter((p) => p.estado === "entregado" || p.estado === "no_entregado");
+  const rutaDe = (id: string) => pag.rutas.find((r) => r.paradas.some((p) => p.id === id))?.token ?? "";
+  const fecha = new Date().toLocaleDateString("es-PY", { timeZone: "America/Asuncion", weekday: "long", day: "numeric", month: "long" });
+  const hoy = fecha.charAt(0).toUpperCase() + fecha.slice(1);
+
   return (
-    <div className="min-h-dvh bg-slate-50 pb-10" style={estilo}>
-      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto max-w-xl px-4 py-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{pag.tienda}{fuente.tipo === "ruta" && pag.rutas[0] ? ` · Ruta ${pag.rutas[0].numero}` : " · Mis entregas"}</p>
-          <p className="text-lg font-bold text-slate-900">Hola {pag.nombre.split(" ")[0]} 👋</p>
-          {paradasActivas.length ? (
-            <>
-              <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
-                <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${(hechas / paradasActivas.length) * 100}%` }} />
-              </div>
-              <p className="mt-1 text-xs text-slate-500">{hechas} de {paradasActivas.length} entregados{aCobrar ? ` · te falta cobrar ${gs(aCobrar)}` : ""}</p>
-            </>
-          ) : null}
+    <div className="min-h-dvh bg-[#f3f4f6] pb-12" style={estilo}>
+      {/* Cabecera con el color de la tienda: saludo, estado del GPS y el resumen del día. */}
+      <header className="relative overflow-hidden px-4 pb-16 pt-5 text-white" style={{ background: `linear-gradient(150deg, ${color} 0%, color-mix(in srgb, ${color} 70%, black) 100%)` }}>
+        <span className="pointer-events-none absolute -right-10 -top-12 h-44 w-44 rounded-full bg-white/10" />
+        <span className="pointer-events-none absolute -bottom-16 left-10 h-36 w-36 rounded-full bg-white/5" />
+        <div className="relative mx-auto max-w-xl">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-white/75">{pag.tienda}{fuente.tipo === "ruta" && pag.rutas[0] ? ` · Ruta ${pag.rutas[0].numero}` : ""}</p>
+            {activas.length ? <PildoraGps estado={gps.estado} onActivar={gps.iniciar} /> : null}
+          </div>
+          <h1 className="mt-2 text-[28px] font-extrabold leading-tight tracking-tight">Hola {pag.nombre.split(" ")[0]} 👋</h1>
+          <p className="text-sm text-white/75">{hoy}</p>
         </div>
       </header>
-      <main className="mx-auto max-w-xl space-y-3 px-4 pt-4">
+
+      <main className="relative mx-auto -mt-12 max-w-xl space-y-4 px-3">
+        <section className="grid grid-cols-3 divide-x divide-slate-100 rounded-3xl bg-white py-3.5 shadow-lg shadow-slate-900/5 ring-1 ring-slate-200/60">
+          <Dato n={pendientes.length} t={pendientes.length === 1 ? "pendiente" : "pendientes"} />
+          <Dato n={hechas} t={hechas === 1 ? "entregado" : "entregados"} verde />
+          <Dato n={aCobrar ? gs(aCobrar).replace("Gs ", "") : "0"} t="Gs a cobrar" chico />
+        </section>
+
+        {gps.estado === "denegado" && activas.length ? (
+          <p className="rounded-2xl bg-amber-50 p-3.5 text-sm text-amber-900 ring-1 ring-amber-200">
+            <b>El celular no dio permiso de ubicación.</b> En iPhone: Ajustes › Privacidad › Localización › Safari › &quot;Al usar la app&quot;. En Android: candado de la barra de direcciones › Permisos › Ubicación. Después recargá.
+          </p>
+        ) : null}
+        {error ? <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">{error}</p> : null}
+
         {!activas.length ? (
-          <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-            <p className="text-3xl">🛵</p>
-            <p className="font-bold text-slate-900">{terminadas.length ? "Terminaste todo por ahora. ¡Gracias!" : "No tenés entregas asignadas"}</p>
-            <p className="text-sm text-slate-500">Cuando la tienda te arme una ruta, aparece acá sola. Esta página se actualiza sola.</p>
-            {fuente.tipo === "repartidor" ? <p className="pt-2 text-xs text-slate-400">Tip: guardala en la pantalla de inicio (Compartir › Agregar a inicio) para abrirla como una app.</p> : null}
-          </div>
-        ) : recorrido ? (
-          <a href={recorrido} target="_blank" rel="noreferrer" className="flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white text-sm font-semibold text-slate-800 shadow-sm">
-            <Navigation className="h-4 w-4" /> Ver todo el recorrido en Google Maps
-          </a>
+          <section className="space-y-2 rounded-3xl bg-white px-6 py-10 text-center shadow-sm ring-1 ring-slate-200/60">
+            <p className="text-5xl">{terminadas.length ? "🏁" : "🛵"}</p>
+            <p className="pt-2 text-lg font-extrabold text-slate-900">{terminadas.length ? "¡Terminaste todo por ahora!" : "Sin entregas por ahora"}</p>
+            <p className="text-sm text-slate-500">Cuando te armen una ruta, aparece acá sola.</p>
+            {fuente.tipo === "repartidor" ? <p className="mx-auto max-w-xs pt-3 text-xs text-slate-400">Guardá esta página en la pantalla de inicio (Compartir › Agregar a inicio) y abrila como una app.</p> : null}
+          </section>
         ) : null}
-        {activas.length ? (
-          gps.estado === "activo" ? (
-            <p className="flex items-center gap-2 rounded-2xl bg-blue-50 p-3 text-sm text-blue-900"><LocateFixed className="h-4 w-4 shrink-0" /> Compartiendo tu ubicación: el cliente te ve en el mapa. Dejá esta pantalla abierta.</p>
-          ) : gps.estado === "buscando" ? (
-            <p className="flex items-center gap-2 rounded-2xl bg-blue-50 p-3 text-sm text-blue-900"><Loader2 className="h-4 w-4 shrink-0 animate-spin" /> Buscando señal de GPS… Si estás adentro, salí afuera un momento.</p>
-          ) : gps.estado === "error" ? (
-            <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">No se pudo mandar tu ubicación (¿sin internet?). Se vuelve a intentar sola.</p>
-          ) : gps.estado === "denegado" ? (
-            <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">
-              El celular no dio permiso de ubicación. En iPhone: Ajustes › Privacidad › Localización (activada) › Safari › &quot;Al usar la app&quot;. En Android: tocá el candado de la barra de direcciones › Permisos › Ubicación. Después recargá esta página.
-            </p>
-          ) : gps.estado === "sin_gps" ? null : (
-            <button type="button" onClick={gps.iniciar} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-blue-200 bg-blue-50 text-sm font-semibold text-blue-800">
-              {gps.estado === "pidiendo" ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />} Compartir mi ubicación con los clientes
-            </button>
-          )
+
+        {proxima ? (
+          <section className="space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">{proxima.estado === "en_camino" ? "Vas hacia" : "Próxima entrega"}</h2>
+              {recorrido && pendientes.length > 1 ? (
+                <a href={recorrido} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-bold text-[var(--brand)]"><Navigation className="h-3.5 w-3.5" /> Recorrido completo</a>
+              ) : null}
+            </div>
+            <TarjetaParada key={proxima.id} rutaToken={rutaDe(proxima.id)} p={proxima} activa destacada onCambio={cargar} alSalir={gps.iniciar} />
+          </section>
         ) : null}
-        {error ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{error}</p> : null}
-        {[...activas, ...terminadas].map((r) => (
-          <div key={r.token} className="space-y-3">
-            {pag.rutas.length > 1 ? <p className="pt-1 text-xs font-bold uppercase tracking-wide text-slate-500">Ruta {r.numero}{r.estado !== "activa" ? " · terminada" : ""}</p> : null}
-            {r.paradas.map((p) => <TarjetaParada key={p.id} rutaToken={r.token} p={p} activa={r.estado === "activa"} onCambio={cargar} alSalir={gps.iniciar} />)}
-          </div>
-        ))}
+
+        {pendientes.length > 1 ? (
+          <section className="space-y-2">
+            <h2 className="px-1 text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Después</h2>
+            {pendientes.filter((p) => p.id !== proxima?.id).map((p) => (
+              <TarjetaParada key={p.id} rutaToken={rutaDe(p.id)} p={p} activa onCambio={cargar} alSalir={gps.iniciar} />
+            ))}
+          </section>
+        ) : null}
+
+        {cerradas.length || terminadas.length ? (
+          <section className="space-y-2">
+            <h2 className="px-1 text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Hechas hoy</h2>
+            {[...cerradas, ...terminadas.flatMap((r) => r.paradas)].map((p) => (
+              <TarjetaParada key={p.id} rutaToken={rutaDe(p.id)} p={p} activa={false} onCambio={cargar} alSalir={gps.iniciar} />
+            ))}
+          </section>
+        ) : null}
       </main>
     </div>
   );
 }
 
-function TarjetaParada({ rutaToken, p, activa, onCambio, alSalir }: { rutaToken: string; p: Parada; activa: boolean; onCambio: () => Promise<void>; alSalir: () => void }) {
+function Dato({ n, t, verde = false, chico = false }: { n: number | string; t: string; verde?: boolean; chico?: boolean }) {
+  return (
+    <div className="px-2 text-center">
+      <p className={`font-extrabold tabular-nums tracking-tight ${chico ? "text-xl leading-8" : "text-2xl leading-8"} ${verde ? "text-emerald-600" : "text-slate-900"}`}>{n}</p>
+      <p className="text-[11px] font-medium text-slate-500">{t}</p>
+    </div>
+  );
+}
+
+/** El estado del GPS, chiquito y siempre a la vista; si está apagado, es el botón para prenderlo. */
+function PildoraGps({ estado, onActivar }: { estado: string; onActivar: () => void }) {
+  if (estado === "activo") return <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-300" /> Ubicación activa</span>;
+  if (estado === "buscando" || estado === "pidiendo") return <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur"><Loader2 className="h-3 w-3 animate-spin" /> Buscando GPS…</span>;
+  if (estado === "error") return <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/90 px-3 py-1 text-xs font-semibold text-amber-950">Sin conexión</span>;
+  if (estado === "denegado" || estado === "sin_gps") return <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">Ubicación apagada</span>;
+  return (
+    <button type="button" onClick={onActivar} className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow">
+      <LocateFixed className="h-3.5 w-3.5" /> Activar ubicación
+    </button>
+  );
+}
+
+function TarjetaParada({ rutaToken, p, activa, destacada = false, onCambio, alSalir }: {
+  rutaToken: string; p: Parada; activa: boolean; destacada?: boolean; onCambio: () => Promise<void>; alSalir: () => void;
+}) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fallo, setFallo] = useState(false);
   const [motivo, setMotivo] = useState("");
-  const [abierta, setAbierta] = useState(p.estado === "asignado" || p.estado === "en_camino");
+  const [abierta, setAbierta] = useState(destacada);
   const cerrada = p.estado === "entregado" || p.estado === "no_entregado";
 
   async function marcar(accion: "en_camino" | "llegue" | "entregado" | "no_entregado") {
@@ -236,47 +281,67 @@ function TarjetaParada({ rutaToken, p, activa, onCambio, alSalir }: { rutaToken:
   const tel = (p.telefono ?? "").replace(/\D/g, "");
   const maps = p.ubicacion ? `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${p.ubicacion.join(",")}` : null;
   const waze = p.ubicacion ? `https://waze.com/ul?ll=${p.ubicacion.join(",")}&navigate=yes` : null;
-  const borde = p.estado === "en_camino" ? "border-blue-300 ring-2 ring-blue-100" : p.estado === "entregado" ? "border-emerald-200 opacity-70" : p.estado === "no_entregado" ? "border-rose-200 opacity-70" : "border-slate-200";
+  const ACCION = "flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-2xl bg-slate-50 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200 active:bg-slate-100";
+
+  // Hechas: una línea, sin vueltas.
+  if (cerrada || (!activa && !destacada)) {
+    return (
+      <article className="flex items-center gap-3 rounded-2xl bg-white/70 px-4 py-3 ring-1 ring-slate-200/60">
+        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${p.estado === "no_entregado" ? "bg-rose-100 text-rose-600" : "bg-emerald-100 text-emerald-600"}`}>
+          {p.estado === "no_entregado" ? <XCircle className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-slate-700">{p.cliente}</p>
+          <p className="truncate text-xs text-slate-400">{p.etiqueta} · {p.estado === "no_entregado" ? `no entregado${p.motivo ? `: ${p.motivo}` : ""}` : "entregado"}</p>
+        </div>
+      </article>
+    );
+  }
 
   return (
-    <article className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${borde}`}>
+    <article className={`overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ${p.estado === "en_camino" ? "ring-2 ring-[var(--brand)]" : "ring-slate-200/60"} ${destacada ? "shadow-lg shadow-slate-900/5" : ""}`}>
       <button type="button" className="flex w-full items-center gap-3 p-4 text-left" onClick={() => setAbierta((v) => !v)} aria-expanded={abierta}>
-        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white ${p.estado === "entregado" ? "bg-emerald-500" : p.estado === "no_entregado" ? "bg-rose-500" : p.estado === "en_camino" ? "bg-blue-600" : "bg-slate-800"}`}>
-          {p.estado === "entregado" ? <CheckCircle2 className="h-5 w-5" /> : p.estado === "no_entregado" ? <XCircle className="h-5 w-5" /> : p.secuencia}
+        <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-base font-extrabold ${p.estado === "en_camino" ? "bg-[var(--brand)] text-white" : "bg-slate-900 text-white"}`}>
+          {p.estado === "en_camino" ? <Bike className="h-5 w-5" /> : p.secuencia}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-bold text-slate-900">{p.cliente}</span>
-          <span className="block text-xs text-slate-500">
-            {p.etiqueta}
-            {p.estado === "en_camino" ? " · en camino" : p.estado === "entregado" ? " · entregado" : p.estado === "no_entregado" ? ` · no entregado${p.motivo ? `: ${p.motivo}` : ""}` : ""}
-          </span>
+          <span className="block truncate text-[17px] font-extrabold tracking-tight text-slate-900">{p.cliente}</span>
+          <span className="block truncate text-xs text-slate-500">{p.etiqueta}{p.direccion ? ` · ${p.direccion}` : ""}</span>
         </span>
-        <span className="shrink-0 text-right">
-          <span className="block text-sm font-bold tabular-nums text-slate-900">{p.cobrar ? gs(p.cobrar) : "Nada"}</span>
-          <span className="block text-[11px] text-slate-500">a cobrar</span>
+        <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums ${p.cobrar ? "bg-amber-100 text-amber-900" : "bg-emerald-50 text-emerald-700"}`}>
+          {p.cobrar ? gs(p.cobrar) : "Pagado"}
         </span>
-        <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition ${abierta ? "rotate-180" : ""}`} />
+        {!destacada ? <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition ${abierta ? "rotate-180" : ""}`} /> : null}
       </button>
       {abierta ? (
-        <div className="space-y-3 border-t border-slate-100 p-4 pt-3">
-          {p.direccion ? <p className="flex gap-2 text-sm text-slate-700"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" /><span className="[overflow-wrap:anywhere]">{p.direccion}</span></p> : null}
-          {p.nota ? <p className="rounded-xl bg-amber-50 p-2.5 text-sm text-amber-900">{p.nota}</p> : null}
-          <ul className="text-sm text-slate-700">{p.items.map((i, k) => <li key={k}><b className="tabular-nums">{i.cantidad.toLocaleString("es-PY")}</b> × {i.nombre}</li>)}</ul>
-          <div className="rounded-xl bg-slate-50 p-2.5 text-sm text-slate-700">
-            {p.paga_total ? <p>Paga el pedido al recibir: <b>{gs(p.cobrar - (p.envio?.monto ?? 0))}</b></p> : <p>El pedido ya está pagado.</p>}
-            <p>Envío: {p.envio ? (p.envio.gratis ? <b>gratis</b> : <b>{gs(p.envio.monto ?? 0)}</b>) : "preguntá a la tienda"}</p>
-            <p className="mt-1 font-bold text-slate-900">Cobrar: {p.cobrar ? gs(p.cobrar) : "nada"}</p>
+        <div className="space-y-3 px-4 pb-4">
+          {p.estado === "en_camino" ? (
+            <p className="flex items-center gap-2 rounded-2xl bg-[color-mix(in_srgb,var(--brand)_10%,white)] px-3 py-2 text-xs font-semibold text-[var(--brand)]">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--brand)]" /> En camino · el cliente te ve en su mapa
+            </p>
+          ) : null}
+          <div className="grid grid-cols-4 gap-2">
+            {maps ? <a href={maps} target="_blank" rel="noreferrer" className={ACCION}><Navigation className="h-5 w-5 text-[#1a73e8]" /> Maps</a> : <span className={`${ACCION} opacity-40`}><Navigation className="h-5 w-5" /> Maps</span>}
+            {waze ? <a href={waze} target="_blank" rel="noreferrer" className={ACCION}><MapPin className="h-5 w-5 text-[#33ccff]" /> Waze</a> : <span className={`${ACCION} opacity-40`}><MapPin className="h-5 w-5" /> Waze</span>}
+            {tel ? <a href={`tel:+${tel}`} className={ACCION}><Phone className="h-5 w-5 text-slate-700" /> Llamar</a> : <span className={`${ACCION} opacity-40`}><Phone className="h-5 w-5" /> Llamar</span>}
+            {tel ? <a href={`https://wa.me/${tel}`} target="_blank" rel="noreferrer" className={ACCION}><MessageCircle className="h-5 w-5 text-[#25D366]" /> WhatsApp</a> : <span className={`${ACCION} opacity-40`}><MessageCircle className="h-5 w-5" /> WhatsApp</span>}
           </div>
-          <div className="grid grid-cols-3 gap-2">
-            {maps ? <a href={maps} target="_blank" rel="noreferrer" className="flex min-h-11 items-center justify-center gap-1 rounded-xl border border-slate-200 text-sm font-semibold text-slate-800"><Navigation className="h-4 w-4" /> Maps</a> : null}
-            {waze ? <a href={waze} target="_blank" rel="noreferrer" className="flex min-h-11 items-center justify-center rounded-xl border border-slate-200 text-sm font-semibold text-slate-800">Waze</a> : null}
-            {tel ? <a href={`tel:+${tel}`} className="flex min-h-11 items-center justify-center gap-1 rounded-xl border border-slate-200 text-sm font-semibold text-slate-800"><Phone className="h-4 w-4" /> Llamar</a> : null}
+          {p.nota ? <p className="rounded-2xl bg-amber-50 px-3 py-2.5 text-sm text-amber-900 ring-1 ring-amber-100">📝 {p.nota}</p> : null}
+          <div className="space-y-1.5 rounded-2xl bg-slate-50 p-3 text-sm ring-1 ring-slate-100">
+            {p.items.map((i, k) => (
+              <p key={k} className="flex gap-2 text-slate-700"><span className="min-w-6 rounded-md bg-white px-1.5 text-center text-xs font-bold leading-5 ring-1 ring-slate-200">{i.cantidad.toLocaleString("es-PY")}</span> {i.nombre}</p>
+            ))}
+            <div className="mt-2 space-y-0.5 border-t border-slate-200 pt-2 text-xs text-slate-500">
+              <p className="flex justify-between"><span>Pedido</span><span>{p.paga_total ? gs(p.cobrar - (p.envio?.monto ?? 0)) : "ya pagado ✓"}</span></p>
+              <p className="flex justify-between"><span>Envío</span><span>{p.envio ? (p.envio.gratis ? "gratis" : gs(p.envio.monto ?? 0)) : "preguntá a la tienda"}</span></p>
+              <p className="flex justify-between pt-1 text-sm font-extrabold text-slate-900"><span>Cobrar</span><span className="tabular-nums">{p.cobrar ? gs(p.cobrar) : "nada"}</span></p>
+            </div>
           </div>
-          {error ? <p className="rounded-xl bg-rose-50 p-2.5 text-sm text-rose-700">{error}</p> : null}
-          {activa && !cerrada ? (
+          {error ? <p className="rounded-2xl bg-rose-50 p-2.5 text-sm text-rose-700">{error}</p> : null}
+          {activa ? (
             fallo ? (
-              <div className="space-y-2 rounded-xl bg-rose-50 p-3">
-                <p className="text-sm font-semibold text-rose-900">¿Por qué no se pudo entregar?</p>
+              <div className="space-y-2 rounded-2xl bg-rose-50 p-3 ring-1 ring-rose-100">
+                <p className="text-sm font-bold text-rose-900">¿Por qué no se pudo entregar?</p>
                 <div className="flex flex-wrap gap-1.5">
                   {MOTIVOS.map((m) => (
                     <button key={m} type="button" onClick={() => setMotivo(m)} className={`rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ${motivo === m ? "bg-rose-600 text-white ring-rose-600" : "bg-white text-rose-800 ring-rose-200"}`}>{m}</button>
@@ -284,35 +349,37 @@ function TarjetaParada({ rutaToken, p, activa, onCambio, alSalir }: { rutaToken:
                 </div>
                 <input className="min-h-11 w-full rounded-xl border border-rose-200 bg-white px-3 text-base" placeholder="Otro motivo" maxLength={200} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
                 <div className="grid grid-cols-2 gap-2">
-                  <button type="button" className="min-h-12 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700" onClick={() => setFallo(false)} disabled={!!busy}>Volver</button>
-                  <button type="button" className="flex min-h-12 items-center justify-center gap-1 rounded-xl bg-rose-600 text-sm font-bold text-white disabled:opacity-50" onClick={() => void marcar("no_entregado")} disabled={!!busy || !motivo.trim()}>
+                  <button type="button" className="min-h-12 rounded-2xl bg-white text-sm font-semibold text-slate-700 ring-1 ring-slate-200" onClick={() => setFallo(false)} disabled={!!busy}>Volver</button>
+                  <button type="button" className="flex min-h-12 items-center justify-center gap-1 rounded-2xl bg-rose-600 text-sm font-bold text-white disabled:opacity-50" onClick={() => void marcar("no_entregado")} disabled={!!busy || !motivo.trim()}>
                     {busy === "no_entregado" ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Confirmar
                   </button>
                 </div>
               </div>
             ) : p.estado === "asignado" ? (
-              <button type="button" className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-base font-bold text-white shadow-sm disabled:opacity-60" onClick={() => void marcar("en_camino")} disabled={!!busy}>
-                {busy === "en_camino" ? <Loader2 className="h-5 w-5 animate-spin" /> : <Bike className="h-5 w-5" />} Salgo para allá
-              </button>
+              <div className="space-y-1.5">
+                <button type="button" className="flex min-h-[58px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--brand)] text-[17px] font-extrabold text-white shadow-md shadow-[color-mix(in_srgb,var(--brand)_35%,transparent)] active:scale-[0.99] disabled:opacity-60" onClick={() => void marcar("en_camino")} disabled={!!busy}>
+                  {busy === "en_camino" ? <Loader2 className="h-5 w-5 animate-spin" /> : <Bike className="h-5 w-5" />} Salgo para allá
+                </button>
+                <p className="text-center text-[11px] text-slate-400">Le avisamos al cliente por WhatsApp que vas en camino.</p>
+              </div>
             ) : (
               <div className="space-y-2">
                 {p.llego_at ? (
-                  <p className="flex items-center justify-center gap-1.5 text-sm font-semibold text-emerald-700"><CheckCircle2 className="h-4 w-4" /> Le avisamos que llegaste</p>
+                  <p className="flex items-center justify-center gap-1.5 rounded-2xl bg-emerald-50 py-2.5 text-sm font-semibold text-emerald-700"><CheckCircle2 className="h-4 w-4" /> Le avisamos que llegaste</p>
                 ) : (
-                  <button type="button" className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border-2 border-blue-600 bg-white text-base font-bold text-blue-700 disabled:opacity-60" onClick={() => void marcar("llegue")} disabled={!!busy}>
-                    {busy === "llegue" ? <Loader2 className="h-5 w-5 animate-spin" /> : <MapPin className="h-5 w-5" />} Llegué: avisar al cliente
+                  <button type="button" className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-white text-base font-bold text-[var(--brand)] ring-2 ring-[var(--brand)] disabled:opacity-60" onClick={() => void marcar("llegue")} disabled={!!busy}>
+                    {busy === "llegue" ? <Loader2 className="h-5 w-5 animate-spin" /> : <MapPin className="h-5 w-5" />} Llegué
                   </button>
                 )}
-              <div className="grid grid-cols-[1fr_auto] gap-2">
-                <button type="button" className="flex min-h-14 items-center justify-center gap-2 rounded-xl bg-emerald-600 text-base font-bold text-white shadow-sm disabled:opacity-60" onClick={() => void marcar("entregado")} disabled={!!busy}>
-                  {busy === "entregado" ? <Loader2 className="h-5 w-5 animate-spin" /> : <CheckCircle2 className="h-5 w-5" />} Entregado
-                </button>
-                <button type="button" className="min-h-14 rounded-xl border border-rose-200 bg-white px-4 text-sm font-semibold text-rose-700" onClick={() => setFallo(true)} disabled={!!busy}>No se pudo</button>
-              </div>
+                <div className="grid grid-cols-[1fr_auto] gap-2">
+                  <button type="button" className="flex min-h-[58px] items-center justify-center gap-2 rounded-2xl bg-emerald-600 text-[17px] font-extrabold text-white shadow-md shadow-emerald-600/25 active:scale-[0.99] disabled:opacity-60" onClick={() => void marcar("entregado")} disabled={!!busy}>
+                    {busy === "entregado" ? <Loader2 className="h-5 w-5 animate-spin" /> : <CheckCircle2 className="h-5 w-5" />} Entregado
+                  </button>
+                  <button type="button" className="min-h-[58px] rounded-2xl bg-white px-4 text-sm font-semibold text-rose-600 ring-1 ring-rose-200" onClick={() => setFallo(true)} disabled={!!busy}>No se pudo</button>
+                </div>
               </div>
             )
           ) : null}
-          {activa && p.estado === "asignado" && !fallo ? <p className="text-center text-xs text-slate-500">Al tocar, le avisamos al cliente por WhatsApp que vas en camino.</p> : null}
         </div>
       ) : null}
     </article>
