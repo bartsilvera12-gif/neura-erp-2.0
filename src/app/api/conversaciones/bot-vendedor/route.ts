@@ -73,7 +73,8 @@ const cuerpo = z.object({
     retiro_texto: texto(1000),
     pago_al_recibir: z.boolean(),
     pago_transferencia: z.boolean(),
-    cuentas: z.array(z.object({ banco: texto(80), titular: texto(120), cuenta: texto(60), documento: texto(30), alias: texto(80) })).max(6),
+    // solo_verificar: cuenta vieja que se acepta en los comprobantes pero no se le pasa a nadie (se conserva al guardar).
+    cuentas: z.array(z.object({ banco: texto(80), titular: texto(120), cuenta: texto(60), documento: texto(30), alias: texto(80), solo_verificar: z.boolean().optional() })).max(6),
     sena_pct: z.number().int().min(1).max(100).optional(), // receta 181: % que se transfiere al pedir
   }),
   categorias: z.array(z.object({ id: z.string().uuid(), bot_visible: z.boolean(), bot_instrucciones: texto(3000) })).max(300),
@@ -83,7 +84,7 @@ export const POST = withTenant(async (ctx, _req, b) => {
   const c = b.config;
   if (!c.envio_activo && !c.retiro_activo) return fail("Dejá prendido el envío, el retiro o los dos", 422, "invalid_input");
   if (!c.pago_al_recibir && !c.pago_transferencia) return fail("Dejá prendida al menos una forma de pago", 422, "invalid_input");
-  if (c.pago_transferencia && !c.cuentas.some((x) => x.cuenta || x.alias)) return fail("Para cobrar por transferencia cargá al menos una cuenta o alias", 422, "invalid_input");
+  if (c.pago_transferencia && !c.cuentas.some((x) => !x.solo_verificar && (x.cuenta || x.alias))) return fail("Para cobrar por transferencia cargá al menos una cuenta o alias", 422, "invalid_input");
   const db = systemClient();
   if (c.canal_id) {
     const { data } = await db.from("chat_canales").select("id").eq("id", c.canal_id).eq("empresa_id", ctx.empresaId).maybeSingle();
