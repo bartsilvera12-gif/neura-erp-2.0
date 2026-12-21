@@ -455,7 +455,16 @@ async function sistemaEstado(s: Sesion, categorias: Categoria[]): Promise<string
   partes.push(`Ahora en Paraguay: ${ahora} h.`);
   partes.push(`Carrito: ${s.carrito.length ? (await resumenCarrito(s)).texto : "vacío"}`);
   const pedidos = await pedidosDelChat(s.conversacion_id);
-  if (pedidos.length) {
+  // ¿La charla anterior terminó en una venta cerrada por el bot? Entonces esta es otra charla.
+  const ultimoCierre = await ultimaFinalizada(s.conversacion_id);
+  const despuesDeVenta = !!ultimoCierre && ultimoCierre !== (await ultimaFinalizada(s.conversacion_id, true));
+  if (pedidos.length && despuesDeVenta) {
+    partes.push(
+      `Compras anteriores de este cliente (ya cerradas, son reales):\n${pedidos.map((p) => p.texto).join("\n")}\n` +
+        "Esta es una charla NUEVA: la anterior terminó con la venta confirmada. Atendelo como a cualquier cliente que escribe: si saluda, respondé con el saludo de siempre de la tienda. " +
+        "No menciones esos pedidos por tu cuenta; hablá de ellos solo si el cliente pregunta por su pedido (cuándo llega, en qué estado está). Nunca digas que no existen.",
+    );
+  } else if (pedidos.length) {
     partes.push(
       `Pedidos de este cliente REGISTRADOS en el sistema (son reales y correctos):\n${pedidos.map((p) => p.texto).join("\n")}\n` +
         "Todo pedido que registraste en esta charla está en esta lista, con el mismo número. El carrito queda vacío cuando un pedido se confirma: es lo normal, no significa que algo falló. " +
