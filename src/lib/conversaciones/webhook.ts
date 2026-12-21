@@ -214,8 +214,11 @@ export async function procesarEvento(eventoId: number, proveedor: ProveedorWebho
             conversacion_id: r.conversacion_id, mensaje_id: r.mensaje_id, tipo, contenido: e.contenido ?? null,
             media_path: media?.path ?? null, media_mime: media?.mime ?? null, media_pendiente: !!e.media_pendiente && !media,
           });
-          // Receta 190: lo atiende el bot vendedor → vista "Bot".
-          if (vendedor.respondio) await systemClient().from("chat_conversaciones").update({ bot_atiende: true }).eq("id", r.conversacion_id);
+          // Receta 190: lo atiende el bot vendedor → vista "Bot"; si pasó el chat a una persona, a los asesores.
+          if (vendedor.respondio) {
+            const { data: ses } = await systemClient().from("bot_vendedor_sesiones").select("paso").eq("conversacion_id", r.conversacion_id).maybeSingle();
+            await systemClient().from("chat_conversaciones").update({ bot_atiende: (ses as { paso?: string } | null)?.paso !== "humano" }).eq("id", r.conversacion_id);
+          }
         }
       }
     }
