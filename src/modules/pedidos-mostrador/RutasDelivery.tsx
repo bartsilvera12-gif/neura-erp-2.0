@@ -170,7 +170,7 @@ export function HojasDeRuta({ rutas, onCambio }: { rutas: HojaDeRuta[]; onCambio
   }
 
   return (
-    <section className="space-y-2">
+    <section id="hojas-de-ruta" className="scroll-mt-4 space-y-2">
       <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-[0.08em] text-slate-600"><Route className="h-4 w-4" /> Hojas de ruta</h2>
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {rutas.map((r) => {

@@ -42,7 +42,7 @@ function Control({ ok, texto }: { ok: boolean; texto: string }) {
 const esReservado = (p: PedidoMostrador) =>
   p.estado === "whatsapp" && p.whatsapp?.forma_pago === "transferencia" && p.whatsapp?.pago_estado !== "comprobante";
 
-function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => void }) {
+function TarjetaPedido({ p, onCambio, linkRuta }: { p: PedidoMostrador; onCambio: () => void; linkRuta?: string | null }) {
   const w = p.whatsapp;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -150,7 +150,12 @@ function TarjetaPedido({ p, onCambio }: { p: PedidoMostrador; onCambio: () => vo
         </div>
       </div>
 
-      {p.entrega_ruta ? <EntregaTexto p={p} /> : null}
+      {p.entrega_ruta ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-100 bg-blue-50/50 p-3">
+          <EntregaTexto p={p} />
+          {linkRuta ? <a href={linkRuta} target="_blank" rel="noreferrer" className={`${BOTON} max-sm:w-full`}><Route className="h-4 w-4" /> Abrir hoja de ruta</a> : null}
+        </div>
+      ) : null}
       {p.estado === "cobrado" && p.venta ? <p className="text-sm text-emerald-700">Cobrado · venta {p.venta.numero}</p> : null}
       {p.estado === "anulado" ? <p className="text-sm text-slate-500">Anulado{p.motivo_anulacion ? `: ${p.motivo_anulacion}` : ""}</p> : null}
       {p.estado === "en_caja" ? <p className="text-sm text-sky-800">En caja: se cobra en Nueva venta › Pedidos por cobrar.</p> : null}
@@ -438,6 +443,11 @@ export default function PedidosWhatsappPage() {
         acciones={
           <div className="flex flex-wrap gap-2 max-sm:w-full">
             <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => void cargar()}><RotateCw className="h-4 w-4" /> Actualizar</button>
+            {lista?.rutas?.length ? (
+              <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => document.getElementById("hojas-de-ruta")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+                <Route className="h-4 w-4" /> Hojas de ruta ({lista.rutas.length})
+              </button>
+            ) : null}
             <button type="button" className={`${BOTON_PRIMARIO} max-sm:flex-1`} disabled={!paraReparto.length} onClick={() => setArmarRuta(paraReparto.map((p) => p.id))}>
               <Route className="h-4 w-4" /> Mandar a reparto{paraReparto.length ? ` (${paraReparto.length})` : ""}
             </button>
@@ -510,7 +520,8 @@ export default function PedidosWhatsappPage() {
                     <X className="h-4 w-4" /> Cerrar
                   </button>
                 </div>
-                <TarjetaPedido p={elegido} onCambio={() => { setAbierto(null); void cargar(); }} />
+                <TarjetaPedido p={elegido} onCambio={() => { setAbierto(null); void cargar(); }}
+                  linkRuta={lista.rutas?.find((r) => r.id === elegido.entrega_ruta?.ruta_id)?.link ?? null} />
               </div>
             </CapaModal>
           ) : null}
