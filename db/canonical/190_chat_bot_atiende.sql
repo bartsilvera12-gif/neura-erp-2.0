@@ -101,6 +101,10 @@ begin
    where id = p_conversacion and empresa_id = empresa_actual();
   if not found then raise exception 'No existe esa conversación'; end if;
   update sorteo_bot_sesiones set paso = 'humano', updated_at = now() where conversacion_id = p_conversacion;
+  -- El bot vendedor (receta 172) también se calla.
+  if to_regclass('bot_vendedor_sesiones') is not null then
+    execute 'update bot_vendedor_sesiones set paso = ''humano'', updated_at = now() where conversacion_id = $1' using p_conversacion;
+  end if;
 end;
 $fn$;
 revoke all on function :"schema".chat_tomar_de_bot(uuid) from public, anon;
