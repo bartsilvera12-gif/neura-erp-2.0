@@ -31,7 +31,8 @@ async function api<T>(token: string, init?: RequestInit): Promise<T> {
  */
 function useCompartirUbicacion(token: string, activa: boolean) {
   const clave = `neura.ruta.gps.${token}`;
-  const [estado, setEstado] = useState<"apagado" | "pidiendo" | "activo" | "denegado" | "sin_gps">("apagado");
+  const [estado, setEstado] = useState<"apagado" | "pidiendo" | "buscando" | "activo" | "denegado" | "sin_gps" | "error">("apagado");
+  const [enviado, setEnviado] = useState<number | null>(null);
   const ultimo = useRef<{ lat: number; lng: number; t: number } | null>(null);
   const watch = useRef<number | null>(null);
   const lock = useRef<{ release: () => Promise<void> } | null>(null);
@@ -50,22 +51,27 @@ function useCompartirUbicacion(token: string, activa: boolean) {
     try { localStorage.setItem(clave, "1"); } catch { /* modo privado */ }
     const wl = (navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } }).wakeLock;
     void wl?.request("screen").then((l) => { lock.current = l; }).catch(() => {});
-    watch.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        setEstado("activo");
-        const { latitude: lat, longitude: lng, accuracy } = pos.coords;
-        const u = ultimo.current;
-        const lejos = !u || Math.hypot((lat - u.lat) * 111_000, (lng - u.lng) * 101_000) > 40;
-        if (!lejos && u && Date.now() - u.t < 15_000) return;
-        ultimo.current = { lat, lng, t: Date.now() };
-        void fetch(`/api/publico/ruta/${token}`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ accion: "ubicacion", lat, lng, precision: Math.round(accuracy) }),
-        }).catch(() => {});
-      },
-      (e) => { setEstado(e.code === e.PERMISSION_DENIED ? "denegado" : "activo"); if (e.code === e.PERMISSION_DENIED) detener(); },
-      { enableHighAccuracy: true, maximumAge: 10_000, timeout: 30_000 },
-    );
+    const enviar = (pos: GeolocationPosition) => {
+      const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+      const u = ultimo.current;
+      const lejos = !u || Math.hypot((lat - u.lat) * 111_000, (lng - u.lng) * 101_000) > 40;
+      if (!lejos && u && Date.now() - u.t < 15_000) return;
+      ultimo.current = { lat, lng, t: Date.now() };
+      void fetch(`/api/publico/ruta/${token}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accion: "ubicacion", lat, lng, precision: Math.round(accuracy) }),
+      }).then((r) => {
+        if (r.ok) { setEstado("activo"); setEnviado(Date.now()); } else setEstado("error");
+      }).catch(() => setEstado("error"));
+    };
+    const fallo = (e: GeolocationPositionError) => {
+      if (e.code === e.PERMISSION_DENIED) { setEstado("denegado"); detener(); return; }
+      // Sin señal todavía (adentro, recién prendido): el seguimiento sigue intentando.
+      setEstado((x) => (x === "activo" ? x : "buscando"));
+    };
+    // Una primera posición rápida (aunque sea aproximada) y después la precisa, en continuo.
+    navigator.geolocation.getCurrentPosition(enviar, fallo, { enableHighAccuracy: false, maximumAge: 60_000, timeout: 15_000 });
+    watch.current = navigator.geolocation.watchPosition(enviar, fallo, { enableHighAccuracy: true, maximumAge: 10_000, timeout: 30_000 });
   }, [clave, detener, token]);
 
   // Si ya la había activado en este celular, sigue al volver a abrir el link.
@@ -85,7 +91,7 @@ function useCompartirUbicacion(token: string, activa: boolean) {
     document.addEventListener("visibilitychange", vis);
     return () => document.removeEventListener("visibilitychange", vis);
   }, []);
-  return { estado, iniciar };
+  return { estado, enviado, iniciar };
 }
 
 export function RutaDelivery({ token, color }: { token: string; color: string }) {
@@ -156,8 +162,14 @@ export function RutaDelivery({ token, color }: { token: string; color: string })
         {ruta.estado === "activa" ? (
           gps.estado === "activo" ? (
             <p className="flex items-center gap-2 rounded-2xl bg-blue-50 p-3 text-sm text-blue-900"><LocateFixed className="h-4 w-4 shrink-0" /> Compartiendo tu ubicación: el cliente te ve en el mapa. Dejá esta pantalla abierta.</p>
+          ) : gps.estado === "buscando" ? (
+            <p className="flex items-center gap-2 rounded-2xl bg-blue-50 p-3 text-sm text-blue-900"><Loader2 className="h-4 w-4 shrink-0 animate-spin" /> Buscando señal de GPS… Si estás adentro, salí afuera un momento.</p>
+          ) : gps.estado === "error" ? (
+            <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">No se pudo mandar tu ubicación (¿sin internet?). Se vuelve a intentar sola.</p>
           ) : gps.estado === "denegado" ? (
-            <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">El celular no dio permiso de ubicación. Activalo en los ajustes del navegador para que el cliente te vea en el mapa.</p>
+            <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">
+              El celular no dio permiso de ubicación. En iPhone: Ajustes › Privacidad › Localización (activada) › Safari › &quot;Al usar la app&quot;. En Android: tocá el candado de la barra de direcciones › Permisos › Ubicación. Después recargá esta página.
+            </p>
           ) : gps.estado === "sin_gps" ? null : (
             <button type="button" onClick={gps.iniciar} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-blue-200 bg-blue-50 text-sm font-semibold text-blue-800">
               {gps.estado === "pidiendo" ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />} Compartir mi ubicación con los clientes
