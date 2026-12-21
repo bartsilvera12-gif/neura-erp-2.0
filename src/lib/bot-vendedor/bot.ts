@@ -291,15 +291,16 @@ function textoDe(m: FilaMsg): string {
 }
 
 /** Cuándo se finalizó el chat por última vez desde la bandeja (null si nunca): desde ahí el bot arranca de cero. */
-async function ultimaFinalizada(convId: string): Promise<string | null> {
-  const { data } = await db()
+async function ultimaFinalizada(convId: string, soloManuales = false): Promise<string | null> {
+  let q = db()
     .from("chat_mensajes")
     .select("created_at")
     .eq("conversacion_id", convId)
     .eq("tipo", "nota")
-    .like("contenido", "✅ Conversación finalizada%")
-    .order("created_at", { ascending: false })
-    .limit(1);
+    .like("contenido", "✅ Conversación finalizada%");
+  // Los cierres por venta del bot no borran los pedidos de la memoria del bot (el cliente puede preguntar por su pedido).
+  if (soloManuales) q = q.not("contenido", "like", `%${CIERRE_BOT}%`);
+  const { data } = await q.order("created_at", { ascending: false }).limit(1);
   return (data?.[0] as { created_at: string } | undefined)?.created_at ?? null;
 }
 
@@ -411,7 +412,7 @@ type PedidoChat = { etiqueta: string; estado: string; texto: string };
 
 async function pedidosDelChat(convId: string): Promise<PedidoChat[]> {
   // Los pedidos de antes de finalizar el chat no cuentan: el bot arranca de cero (otro cliente, otra prueba).
-  const fin = await ultimaFinalizada(convId);
+  const fin = await ultimaFinalizada(convId, true);
   const hace30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const { data } = await db()
     .from("pedidos_mostrador")
@@ -577,7 +578,7 @@ export function buscarCategoria<T extends { nombre: string }>(categorias: T[], t
   );
 }
 
-type Ctx = { conv: Conv; cfg: ConfigBot; s: Sesion; categorias: Categoria[]; fin: boolean; envios: number };
+type Ctx = { conv: Conv; cfg: ConfigBot; s: Sesion; categorias: Categoria[]; fin: boolean; envios: number; ventaCerrada?: string | null };
 
 async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>): Promise<unknown> {
   const { conv, cfg, s, categorias } = ctx;
@@ -673,6 +674,9 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
       s.pedido_id = ped.id;
       s.carrito = [];
       s.paso = pago === "transferencia" ? "pago" : "charla";
+      // Sin transferencia no hay comprobante que esperar: la venta queda hecha y el chat se cierra
+      // (tipificado) después de mandar la respuesta.
+      if (pago !== "transferencia") ctx.ventaCerrada = ped.etiqueta;
       // Pedido que se paga completo (ej. encomienda al interior): la verificación del comprobante (181)
       // espera el total, no la seña.
       const total = input.pago_total === true && pago === "transferencia";
@@ -874,6 +878,53 @@ async function tomarComprobante(conv: Conv, s: Sesion, e: EntranteVendedor): Pro
   const { data: cfgCuentas } = await db().from("bot_vendedor_config").select("cuentas").eq("empresa_id", conv.empresa_id).maybeSingle();
   const aviso = mensajeComprobante(ped.etiqueta, v, l, ((cfgCuentas as { cuentas?: Cuenta[] } | null)?.cuentas ?? []) as Cuenta[]);
   await enviar(conv, aviso);
+  if (v?.ok) await cerrarPorVenta(conv, ped.etiqueta, "pago verificado");
+}
+
+// ── Venta cerrada ────────────────────────────────────────────────────────────
+/** Marca de los cierres automáticos: el bot sigue viendo los pedidos de antes de estos cierres. */
+const CIERRE_BOT = "Venta confirmada (bot)";
+
+/** La tipificación de las ventas que cierra el bot (se crea la primera vez: VENTAS › Venta confirmada (bot)). */
+async function tipificacionVenta(empresaId: string): Promise<{ familia: string; estado: string; famNombre: string } | null> {
+  let { data: fam } = await db().from("tipificacion_familias").select("id, nombre").eq("empresa_id", empresaId).ilike("nombre", "VENTAS").maybeSingle();
+  if (!fam) {
+    const r = await db().from("tipificacion_familias").insert({ empresa_id: empresaId, nombre: "VENTAS", activo: true, sort_order: 10 }).select("id, nombre").single();
+    if (r.error) { console.error("[bot-vendedor] tipificación", r.error.message); return null; }
+    fam = r.data;
+  }
+  const f = fam as { id: string; nombre: string };
+  let { data: est } = await db().from("tipificacion_estados").select("id").eq("familia_id", f.id).eq("nombre", CIERRE_BOT).maybeSingle();
+  if (!est) {
+    const r = await db().from("tipificacion_estados").insert({ empresa_id: empresaId, familia_id: f.id, nombre: CIERRE_BOT, activo: true, sort_order: 10 }).select("id").single();
+    if (r.error) { console.error("[bot-vendedor] tipificación", r.error.message); return null; }
+    est = r.data;
+  }
+  return { familia: f.id, estado: (est as { id: string }).id, famNombre: f.nombre };
+}
+
+/**
+ * Venta confirmada (pago verificado, aprobado a mano o paga al recibir): el chat se cierra tipificado,
+ * como el botón Finalizar de la bandeja. El próximo mensaje del cliente arranca una charla nueva; el
+ * bot igual sigue viendo ese pedido por si pregunta cuándo llega. Nunca tira.
+ */
+async function cerrarPorVenta(conv: Conv, etiqueta: string, como: string): Promise<void> {
+  try {
+    const t = await tipificacionVenta(conv.empresa_id);
+    const obs = `Pedido ${etiqueta}: ${como}.`;
+    const ahora = new Date().toISOString();
+    await db().from("chat_conversaciones").update({
+      estado: "cerrada", cerrada_at: ahora, cerrada_por: null,
+      cierre_familia_id: t?.familia ?? null, cierre_estado_id: t?.estado ?? null, cierre_observacion: obs,
+      proxima_accion_fecha: null, proxima_accion_nota: null, seguimiento_hecho_at: null, seguimiento_hecho_por: null, updated_at: ahora,
+    }).eq("id", conv.id);
+    await db().from("chat_mensajes").insert({
+      empresa_id: conv.empresa_id, conversacion_id: conv.id, from_me: true, tipo: "nota", estado_entrega: "enviado",
+      contenido: `✅ Conversación finalizada · ${t?.famNombre ?? "VENTAS"} / ${CIERRE_BOT}\n${obs}`,
+    });
+  } catch (e) {
+    console.error("[bot-vendedor] cerrar por venta", (e as Error).message);
+  }
 }
 
 /**
@@ -891,6 +942,7 @@ export async function avisarPagoAprobado(conversacionId: string | null | undefin
       await guardarSesion(s);
     }
     await enviar(conv, `✅ ¡Pedido *${etiqueta}* confirmado! Recibimos tu pago. Ya lo estamos preparando y te avisamos por acá cuando sale. 🎉`);
+    await cerrarPorVenta(conv, etiqueta, "pago aprobado por la tienda");
   } catch (e) {
     console.error("[bot-vendedor] aviso de pago aprobado", (e as Error).message);
   }
@@ -996,7 +1048,7 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
       if (!mensajes.length || mensajes[mensajes.length - 1].role !== "user" || ultimoEntrante === atendido) break;
       atendido = ultimoEntrante;
       s.turnos_dia += 1;
-      const ctx: Ctx = { conv, cfg, s, categorias, fin: false, envios: 0 };
+      const ctx: Ctx = { conv, cfg, s, categorias, fin: false, envios: 0, ventaCerrada: null };
       const parar = mostrarEscribiendo(conv);
       let respuesta: string | null;
       try {
@@ -1019,6 +1071,10 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
       if (respuesta) {
         await enviar(conv, respuesta);
         respondio = true;
+        if (ctx.ventaCerrada) {
+          await cerrarPorVenta(conv, ctx.ventaCerrada, "registrado, paga al recibir");
+          break;
+        }
       } else if (ctx.envios > 0) {
         respondio = true;
       } else if (!respondio) {
