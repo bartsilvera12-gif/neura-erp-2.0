@@ -401,7 +401,16 @@ export default function PedidosWhatsappPage() {
   const permitido = (hacia: ColumnaId) => !!arrastrando && !!desde && desde !== hacia && "accion" in movimiento(arrastrando, desde, hacia);
   const [armarRuta, setArmarRuta] = useState<string[] | null>(null);
   const [verDeliverys, setVerDeliverys] = useState(false);
-  const [verEncomiendas, setVerEncomiendas] = useState(false);
+  const [verEncomiendas, setVerEncomiendas] = useState<"dia" | "pendientes" | null>(null);
+  const [nPendientes, setNPendientes] = useState<number | null>(null);
+  const contarPendientes = useCallback(async () => {
+    try {
+      setNPendientes((await apiFetch<{ filas: unknown[] }>("/api/pedidos-mostrador/whatsapp/encomiendas?pendientes=1")).filas.length);
+    } catch {
+      /* sin la receta 201 no hay encomiendas */
+    }
+  }, []);
+  useEffect(() => { void contarPendientes(); }, [contarPendientes, lista]);
   const paraReparto = pedidos.filter(vaAReparto);
 
   async function mover(p: PedidoMostrador, accion: "aprobar_pago" | "a_caja") {
@@ -446,7 +455,10 @@ export default function PedidosWhatsappPage() {
         acciones={
           <div className="flex flex-wrap gap-2 max-sm:w-full">
             <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => void cargar()}><RotateCw className="h-4 w-4" /> Actualizar</button>
-            <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => setVerEncomiendas(true)}><Package className="h-4 w-4" /> Encomiendas del día</button>
+            <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => setVerEncomiendas("pendientes")}>
+              <Package className="h-4 w-4" /> Encomiendas pendientes{nPendientes ? <span className="rounded-full bg-amber-100 px-1.5 text-xs font-bold text-amber-800">{nPendientes}</span> : null}
+            </button>
+            <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => setVerEncomiendas("dia")}><Package className="h-4 w-4" /> Encomiendas del día</button>
             {lista?.rutas?.length ? (
               <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => document.getElementById("hojas-de-ruta")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
                 <Route className="h-4 w-4" /> Hojas de ruta ({lista.rutas.length})
@@ -481,7 +493,7 @@ export default function PedidosWhatsappPage() {
           </DndContext>
           <p className="text-xs text-slate-500">Arrastrá un pedido a la columna siguiente: a <b>Por preparar</b> para aprobar el pago a mano, a <b>En reparto</b> para sumarlo a una hoja de ruta, o a <b>Caja</b> si retira en el local. Tocalo para ver el detalle.</p>
           <HojasDeRuta rutas={lista.rutas ?? []} onCambio={() => void cargar()} onDeliverys={() => setVerDeliverys(true)} />
-          {verEncomiendas ? <Encomiendas onClose={() => setVerEncomiendas(false)} /> : null}
+          {verEncomiendas ? <Encomiendas pendientes={verEncomiendas === "pendientes"} onClose={() => setVerEncomiendas(null)} onCambio={() => void contarPendientes()} /> : null}
           {verDeliverys ? <Deliverys repartidores={lista.repartidores ?? []} onClose={() => setVerDeliverys(false)} onCambio={() => void cargar()} /> : null}
           {armarRuta ? (
             <ArmarRuta
