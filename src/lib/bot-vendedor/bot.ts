@@ -981,10 +981,10 @@ async function tomarComprobante(conv: Conv, s: Sesion, e: EntranteVendedor): Pro
   else await segmentar(conv, s);
 }
 
-/** Si el último mensaje del cliente llegó hace menos de RAFAGA_MS, espera a que termine de escribir (máx. 2 veces). */
-const RAFAGA_MS = 3_000;
+/** Si el último mensaje del cliente llegó hace menos de RAFAGA_MS (5 s), espera a que termine de escribir (hasta 3 veces). */
+const RAFAGA_MS = 5_000;
 async function esperarRafaga(convId: string): Promise<void> {
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
     const { data } = await db().from("chat_mensajes").select("created_at").eq("conversacion_id", convId).eq("from_me", false)
       .order("created_at", { ascending: false }).limit(1);
     const t = (data?.[0] as { created_at: string } | undefined)?.created_at;
@@ -1272,7 +1272,7 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
     let atendido: string | null = null;
     for (let vuelta = 0; vuelta < 4; vuelta++) {
       // Mucha gente manda en ráfaga ("ubicación" + "Ricardo Rodríguez"): si el último mensaje acaba de
-      // llegar, se espera un toque para contestar todo junto.
+      // llegar, se esperan 5 s para leer todo y contestar junto.
       await esperarRafaga(conv.id);
       const { mensajes, ultimoEntrante } = await historia(conv.id);
       if (!mensajes.length || mensajes[mensajes.length - 1].role !== "user" || ultimoEntrante === atendido) break;
