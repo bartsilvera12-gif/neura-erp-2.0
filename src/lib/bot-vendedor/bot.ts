@@ -634,7 +634,7 @@ export function buscarCategoria<T extends { nombre: string }>(categorias: T[], t
   );
 }
 
-type Ctx = { conv: Conv; cfg: ConfigBot; s: Sesion; categorias: Categoria[]; fin: boolean; envios: number; ventaCerrada?: string | null };
+type Ctx = { conv: Conv; cfg: ConfigBot; s: Sesion; categorias: Categoria[]; fin: boolean; envios: number; ventaCerrada?: string | null; herramientas?: string[] };
 
 async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>): Promise<unknown> {
   const { conv, cfg, s, categorias } = ctx;
@@ -895,6 +895,7 @@ async function conversar(ctx: Ctx, mensajes: Anthropic.Beta.BetaMessageParam[]):
     for (const u of usos) {
       let res: unknown;
       try {
+        (ctx.herramientas ??= []).push(u.name);
         res = await ejecutar(ctx, u.name, (u.input ?? {}) as Record<string, unknown>);
       } catch (e) {
         res = { error: (e as Error).message };
@@ -978,6 +979,27 @@ async function tomarComprobante(conv: Conv, s: Sesion, e: EntranteVendedor): Pro
   await enviar(conv, aviso);
   if (v?.ok) await cerrarPorVenta(conv, ped.etiqueta, "pago verificado");
   else await segmentar(conv, s);
+}
+
+/** Si el último mensaje del cliente llegó hace menos de RAFAGA_MS, espera a que termine de escribir (máx. 2 veces). */
+const RAFAGA_MS = 3_000;
+async function esperarRafaga(convId: string): Promise<void> {
+  for (let i = 0; i < 2; i++) {
+    const { data } = await db().from("chat_mensajes").select("created_at").eq("conversacion_id", convId).eq("from_me", false)
+      .order("created_at", { ascending: false }).limit(1);
+    const t = (data?.[0] as { created_at: string } | undefined)?.created_at;
+    const faltan = t ? RAFAGA_MS - (Date.now() - Date.parse(t)) : 0;
+    if (faltan <= 0) return;
+    await new Promise((r) => setTimeout(r, Math.min(faltan, RAFAGA_MS)));
+  }
+}
+
+/** ¿Entró un mensaje del cliente después de `ultimo` (el último que vio el bot)? */
+async function entranteNuevo(convId: string, ultimo: string | null): Promise<boolean> {
+  const { data } = await db().from("chat_mensajes").select("id").eq("conversacion_id", convId).eq("from_me", false)
+    .not("tipo", "in", "(nota,sistema,reaccion)").order("created_at", { ascending: false }).limit(1);
+  const id = (data?.[0] as { id: string } | undefined)?.id ?? null;
+  return !!id && id !== ultimo;
 }
 
 // ── Embudo del CRM (receta 199) ──────────────────────────────────────────────
@@ -1248,7 +1270,10 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
     // Mensajes que llegan mientras el bot piensa: se contestan en la vuelta siguiente (hasta 3).
     let respondio = false;
     let atendido: string | null = null;
-    for (let vuelta = 0; vuelta < 3; vuelta++) {
+    for (let vuelta = 0; vuelta < 4; vuelta++) {
+      // Mucha gente manda en ráfaga ("ubicación" + "Ricardo Rodríguez"): si el último mensaje acaba de
+      // llegar, se espera un toque para contestar todo junto.
+      await esperarRafaga(conv.id);
       const { mensajes, ultimoEntrante } = await historia(conv.id);
       if (!mensajes.length || mensajes[mensajes.length - 1].role !== "user" || ultimoEntrante === atendido) break;
       atendido = ultimoEntrante;
@@ -1264,6 +1289,14 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
       s = ctx.s;
       if (ctx.fin) return { respondio: true };
       await guardarSesion(s);
+      // Mientras pensaba la respuesta, el cliente mandó otra cosa (ej. el nombre que le iba a pedir): esa
+      // respuesta ya quedó vieja. Si no hizo nada que cambie el pedido, no se manda y se contesta todo junto.
+      const MUTAN = new Set(["confirmar_pedido", "pagar_mitad", "completar_entrega", "pasar_a_humano"]);
+      if (respuesta && ctx.envios === 0 && !(ctx.herramientas ?? []).some((h) => MUTAN.has(h)) && (await entranteNuevo(conv.id, ultimoEntrante))) {
+        console.info("[bot-vendedor] llegó otro mensaje mientras respondía: se contesta todo junto");
+        atendido = null;
+        continue;
+      }
       if (respuesta && desdiceUnPedido(respuesta)) {
         // El bot quiso desdecirse de un pedido. Si el chat tiene pedidos registrados, eso es falso:
         // no sale, y en su lugar se confirma el último.
