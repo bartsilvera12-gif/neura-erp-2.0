@@ -269,13 +269,13 @@ async function finalizadaDespuesDe(convId: string, desde: string): Promise<boole
   return !!data?.length;
 }
 
-async function pasarAHumano(conv: Conv, s: Sesion, aviso: string) {
+async function pasarAHumano(conv: Conv, s: Sesion, aviso: string | null) {
   s.paso = "humano";
   const etiquetas = new Set(conv.etiquetas ?? []);
   etiquetas.add("Pide asesor");
   await db().from("chat_conversaciones").update({ etiquetas: [...etiquetas], updated_at: new Date().toISOString() }).eq("id", conv.id);
   await guardarSesion(s);
-  await enviar(conv, aviso);
+  if (aviso) await enviar(conv, aviso);
 }
 
 // ── Historia del chat → mensajes para Claude ─────────────────────────────────
@@ -808,7 +808,8 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
     }
     case "pasar_a_humano": {
       ctx.fin = true;
-      await pasarAHumano(conv, s, "Listo, te paso con una persona del equipo. En breve te responden por acá. 🙌");
+      // Si ya le dijo con sus palabras que lo pasa con alguien, no se repite el aviso de fábrica.
+      await pasarAHumano(conv, s, ctx.envios > 0 ? null : "Listo, te paso con una persona del equipo. En breve te responden por acá. 🙌");
       return { ok: true };
     }
     default:
