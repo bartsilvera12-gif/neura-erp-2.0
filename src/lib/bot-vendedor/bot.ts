@@ -1533,3 +1533,46 @@ async function seguirProspecto(p: { id: string; etapa: keyof typeof PLAN_SEGUIMI
   await nota(`El bot mandó el ${n + 1}.º seguimiento de ${nombres[p.etapa]}: "${texto.split("\n")[0].slice(0, 160)}"`);
   return "enviado";
 }
+
+// ── Rescate: chats que quedaron sin respuesta ────────────────────────────────
+/**
+ * Un reinicio del servidor (cada deploy) o un error corta la respuesta que el bot estaba armando y ese
+ * cliente queda sin contestar. Al arrancar y en cada pasada del pump se buscan los chats cuyo último
+ * mensaje es del cliente (de hace más de 30 s y menos de 2 h) y se le vuelven a pasar al bot, que
+ * decide como siempre (si hay una persona atendiendo, no se mete). Nunca tira.
+ */
+export async function rescatarSinRespuesta(): Promise<number> {
+  if (!botVendedorConfigurado()) return 0;
+  let rescatados = 0;
+  try {
+    const { data: cfgs, error } = await db().from("bot_vendedor_config").select("empresa_id, canal_id").eq("activo", true);
+    if (error) return 0;
+    const ahora = Date.now();
+    for (const cfg of (cfgs ?? []) as { empresa_id: string; canal_id: string | null }[]) {
+      const { data: recientes } = await db().from("chat_mensajes")
+        .select("conversacion_id").eq("empresa_id", cfg.empresa_id).eq("from_me", false)
+        .gte("created_at", new Date(ahora - 2 * 3_600_000).toISOString()).lte("created_at", new Date(ahora - 30_000).toISOString())
+        .order("created_at", { ascending: false }).limit(200);
+      const convs = [...new Set(((recientes ?? []) as { conversacion_id: string }[]).map((r) => r.conversacion_id))];
+      for (const convId of convs) {
+        const { data: ult } = await db().from("chat_mensajes").select("id, from_me, tipo, contenido, media_path, media_mime, created_at")
+          .eq("conversacion_id", convId).not("tipo", "in", "(nota,sistema,reaccion)").order("created_at", { ascending: false }).limit(1);
+        const m = ((ult ?? []) as { id: string; from_me: boolean; tipo: string; contenido: string | null; media_path: string | null; media_mime: string | null; created_at: string }[])[0];
+        if (!m || m.from_me || ahora - Date.parse(m.created_at) < 30_000) continue;
+        // Foto o audio cuyo archivo todavía no llegó: lo contesta la llegada del archivo.
+        if (!m.media_path && ["imagen", "documento", "audio", "video"].includes(m.tipo)) continue;
+        const conv = await leerConv(convId);
+        if (!conv?.canal?.activo || (cfg.canal_id && conv.canal.id !== cfg.canal_id)) continue;
+        const r = await botVendedor({ conversacion_id: convId, mensaje_id: m.id, tipo: m.tipo, contenido: m.contenido, media_path: m.media_path, media_mime: m.media_mime });
+        if (r.respondio) {
+          rescatados += 1;
+          await db().from("chat_conversaciones").update({ bot_atiende: true }).eq("id", convId);
+          console.info("[bot-vendedor] rescate: se contestó un chat que había quedado sin respuesta", convId);
+        }
+      }
+    }
+  } catch (e) {
+    console.error("[bot-vendedor] rescate", (e as Error).message);
+  }
+  return rescatados;
+}

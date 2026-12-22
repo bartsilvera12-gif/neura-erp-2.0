@@ -3,7 +3,7 @@
  * proceso del servidor (no hay cron aparte). Lo arranca src/instrumentation.ts una vez por proceso.
  * Se apaga con BOT_SEGUIMIENTO=off (por ejemplo, en desarrollo).
  */
-import { correrSeguimientos } from "@/lib/bot-vendedor/bot";
+import { correrSeguimientos, rescatarSinRespuesta } from "@/lib/bot-vendedor/bot";
 
 const CADA_MS = 5 * 60_000;
 let arrancado = false;
@@ -20,13 +20,16 @@ export function arrancarSeguimiento(): void {
   arrancado = true;
   const pasada = async () => {
     try {
+      // Primero los que quedaron sin respuesta (un deploy corta la respuesta que se estaba armando).
+      const rescatados = await rescatarSinRespuesta();
+      if (rescatados) console.info(`[bot-rescate] ${rescatados} chats contestados`);
       const r = await correrSeguimientos();
       if (r.enviados || r.perdidos) console.info(`[bot-seguimiento] ${r.enviados} enviados · ${r.perdidos} a Perdido`);
     } catch (e) {
       console.error("[bot-seguimiento]", (e as Error).message);
     }
   };
-  // Primera pasada al minuto de arrancar (que el servidor termine de levantar), después cada 5 min.
-  setTimeout(() => { void pasada(); setInterval(() => void pasada(), CADA_MS); }, 60_000);
+  // Primera pasada a los 40 s de arrancar (que el servidor termine de levantar), después cada 5 min.
+  setTimeout(() => { void pasada(); setInterval(() => void pasada(), CADA_MS); }, 40_000);
   console.info("[bot-seguimiento] activo (cada 5 min)");
 }
