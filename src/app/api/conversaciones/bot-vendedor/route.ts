@@ -74,7 +74,7 @@ const cuerpo = z.object({
     pago_al_recibir: z.boolean(),
     pago_transferencia: z.boolean(),
     // solo_verificar: cuenta vieja que se acepta en los comprobantes pero no se le pasa a nadie (se conserva al guardar).
-    cuentas: z.array(z.object({ banco: texto(80), titular: texto(120), cuenta: texto(60), documento: texto(30), alias: texto(80), solo_verificar: z.boolean().optional() })).max(6),
+    cuentas: z.array(z.object({ banco: texto(80), titular: texto(120), cuenta: texto(60), documento: texto(30), alias: texto(80), solo_verificar: z.boolean().optional(), texto: z.string().max(600).nullish() })).max(6),
     sena_pct: z.number().int().min(1).max(100).optional(), // receta 181: % que se transfiere al pedir
   }),
   categorias: z.array(z.object({ id: z.string().uuid(), bot_visible: z.boolean(), bot_instrucciones: texto(3000) })).max(300),

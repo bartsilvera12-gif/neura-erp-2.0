@@ -35,7 +35,8 @@ const CARTELES = new Set(Object.values(CARTEL_MEDIA));
 
 // ── Tipos ────────────────────────────────────────────────────────────────────
 /** solo_verificar: una cuenta vieja que se sigue aceptando en los comprobantes pero ya no se le pasa a nadie. */
-type Cuenta = { banco?: string; titular?: string; cuenta?: string; documento?: string; alias?: string; solo_verificar?: boolean };
+/** texto: cómo se le pasa al cliente, tal cual (si no, se arma con banco, titular, cuenta, CI y alias). */
+type Cuenta = { banco?: string; titular?: string; cuenta?: string; documento?: string; alias?: string; solo_verificar?: boolean; texto?: string };
 export type ConfigBot = {
   empresa_id: string; activo: boolean; canal_id: string | null; tienda: string | null; instrucciones: string | null;
   envio_activo: boolean; envio_texto: string | null; retiro_activo: boolean; retiro_texto: string | null;
@@ -802,7 +803,7 @@ function textoCuentas(todas: Cuenta[]): string {
   const cuentas = todas.filter((c) => !c.solo_verificar);
   if (!cuentas.length) return "(No hay cuentas cargadas: decile que en breve le pasamos los datos y llamá a pasar_a_humano.)";
   return cuentas
-    .map((c) => [c.banco, c.titular && `Titular: ${c.titular}`, c.cuenta && `Cuenta: ${c.cuenta}`, c.documento && `CI/RUC: ${c.documento}`, c.alias && `Alias: ${c.alias}`].filter(Boolean).join("\n"))
+    .map((c) => c.texto?.trim() || [c.banco, c.titular && `Titular: ${c.titular}`, c.cuenta && `Cuenta: ${c.cuenta}`, c.documento && `CI/RUC: ${c.documento}`, c.alias && `Alias: ${c.alias}`].filter(Boolean).join("\n"))
     .join("\n\n");
 }
 
