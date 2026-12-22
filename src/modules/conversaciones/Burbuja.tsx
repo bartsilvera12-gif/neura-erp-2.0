@@ -157,7 +157,7 @@ function Burbuja({ m, url, cita, onResponder, onVerImagen, onIrA, onReintentar, 
           </div>
         ) : m.tipo === "audio" ? (
           <div className="space-y-1.5">
-            <div className={`text-xs font-medium ${claro ? "text-white/85" : "text-slate-500"}`}>Audio</div>
+            <div className={`text-xs font-medium ${claro ? "text-white/85" : "text-slate-500"}`}>{m.contenido?.startsWith("🎤 ") ? "Audio · transcripción" : "Audio"}</div>
             {url ? <audio controls src={url} preload="metadata" className="h-9 w-[260px] max-w-full" /> : <div className="h-9 w-[260px] max-w-full animate-pulse rounded-full bg-black/10" />}
             {m.contenido ? <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.contenido}</p> : null}
           </div>

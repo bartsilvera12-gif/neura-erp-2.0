@@ -288,6 +288,8 @@ function textoDe(m: FilaMsg): string {
   if (m.tipo === "ubicacion") return `[El cliente compartió su ubicación: ${c}]`;
   if (m.tipo === "imagen" || esFotoDocumento(m) || (CARTELES.has(c) && c === "[imagen]"))
     return c && !CARTELES.has(c) ? `[El cliente mandó una foto con el texto: ${c}]` : "[El cliente mandó una foto]";
+  // Audio transcripto (receta: transcribir.ts): se lee como si lo hubiera escrito.
+  if (m.tipo === "audio" && c.startsWith("🎤 ")) return `[Audio del cliente, transcripto] ${c.slice(2).trim()}`;
   if (m.tipo === "audio" || c === "[audio]") return "[El cliente mandó un audio: no podés escucharlo, pedile que lo escriba]";
   if (m.tipo === "video" || c === "[video]") return "[El cliente mandó un video]";
   if (m.tipo === "documento" || c === "[documento]") return "[El cliente mandó un archivo]";
