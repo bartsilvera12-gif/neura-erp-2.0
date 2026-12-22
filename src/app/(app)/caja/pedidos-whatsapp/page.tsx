@@ -9,7 +9,7 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Bike, CheckCircle2, ChevronDown, Loader2, Package, MapPin, MessageCircle, Receipt, Route, RotateCw, Send, Store, TriangleAlert, Truck, X } from "lucide-react";
+import { BarChart3, Bike, CheckCircle2, ChevronDown, Loader2, Package, MapPin, MessageCircle, Receipt, Route, RotateCw, Send, Store, TriangleAlert, Truck, X } from "lucide-react";
 import { ALTO_MAX_MODAL, CapaModal } from "@/components/CapaModal";
 import { DndContext, DragOverlay, PointerSensor, TouchSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { apiFetch } from "@/lib/api/client-fetch";
@@ -20,6 +20,7 @@ import { formatGs } from "@/modules/caja/lib";
 import { BOTON, BOTON_PRIMARIO } from "@/modules/rrhh/ui";
 import { ArmarRuta, Deliverys, HojasDeRuta } from "@/modules/pedidos-mostrador/RutasDelivery";
 import { Encomiendas } from "@/modules/pedidos-mostrador/Encomiendas";
+import { ResumenDiario } from "@/modules/pedidos-mostrador/ResumenDiario";
 import { ESTADOS_PEDIDO_MOSTRADOR, type HojaDeRuta, type Repartidor, type PedidoMostrador } from "@/modules/pedidos-mostrador/tipos";
 
 type Lista = { ahora: string; pedidos: PedidoMostrador[]; rutas?: HojaDeRuta[]; repartidores?: Repartidor[] };
@@ -403,6 +404,7 @@ export default function PedidosWhatsappPage() {
   const [verDeliverys, setVerDeliverys] = useState(false);
   const [verEncomiendas, setVerEncomiendas] = useState<"dia" | "pendientes" | null>(null);
   const [nPendientes, setNPendientes] = useState<number | null>(null);
+  const [verResumen, setVerResumen] = useState(false);
   const contarPendientes = useCallback(async () => {
     try {
       setNPendientes((await apiFetch<{ filas: unknown[] }>("/api/pedidos-mostrador/whatsapp/encomiendas?pendientes=1")).filas.length);
@@ -455,6 +457,7 @@ export default function PedidosWhatsappPage() {
         acciones={
           <div className="flex flex-wrap gap-2 max-sm:w-full">
             <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => void cargar()}><RotateCw className="h-4 w-4" /> Actualizar</button>
+            <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => setVerResumen(true)}><BarChart3 className="h-4 w-4" /> Resumen por día</button>
             <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => setVerEncomiendas("pendientes")}>
               <Package className="h-4 w-4" /> Encomiendas pendientes{nPendientes ? <span className="rounded-full bg-amber-100 px-1.5 text-xs font-bold text-amber-800">{nPendientes}</span> : null}
             </button>
@@ -493,6 +496,7 @@ export default function PedidosWhatsappPage() {
           </DndContext>
           <p className="text-xs text-slate-500">Arrastrá un pedido a la columna siguiente: a <b>Por preparar</b> para aprobar el pago a mano, a <b>En reparto</b> para sumarlo a una hoja de ruta, o a <b>Caja</b> si retira en el local. Tocalo para ver el detalle.</p>
           <HojasDeRuta rutas={lista.rutas ?? []} onCambio={() => void cargar()} onDeliverys={() => setVerDeliverys(true)} />
+          {verResumen ? <ResumenDiario onClose={() => setVerResumen(false)} /> : null}
           {verEncomiendas ? <Encomiendas pendientes={verEncomiendas === "pendientes"} onClose={() => setVerEncomiendas(null)} onCambio={() => void contarPendientes()} /> : null}
           {verDeliverys ? <Deliverys repartidores={lista.repartidores ?? []} onClose={() => setVerDeliverys(false)} onCambio={() => void cargar()} /> : null}
           {armarRuta ? (
