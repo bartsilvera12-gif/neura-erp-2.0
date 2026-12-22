@@ -1212,7 +1212,7 @@ async function cerrarPorVenta(conv: Conv, etiqueta: string, como: string): Promi
  * La tienda aprobó el pago a mano (tablero de Caja › Pedidos de WhatsApp, receta 182): se le avisa al
  * cliente por el mismo chat y el bot deja de esperar el comprobante. Nunca tira.
  */
-export async function avisarPagoAprobado(conversacionId: string | null | undefined, pedidoId: string, etiqueta: string): Promise<void> {
+export async function avisarPagoAprobado(conversacionId: string | null | undefined, pedidoId: string, etiqueta: string, o: { mensaje?: boolean } = {}): Promise<void> {
   if (!conversacionId) return;
   try {
     const conv = await leerConv(conversacionId);
@@ -1222,7 +1222,8 @@ export async function avisarPagoAprobado(conversacionId: string | null | undefin
       s.paso = "charla";
       await guardarSesion(s);
     }
-    await enviar(conv, `✅ ¡Pedido *${etiqueta}* confirmado! Recibimos tu pago. Ya lo estamos preparando y te avisamos por acá cuando sale. 🎉`);
+    // mensaje: false → el equipo ya le confirmó por su cuenta: solo se cierra la venta.
+    if (o.mensaje !== false) await enviar(conv, `✅ ¡Pedido *${etiqueta}* confirmado! Recibimos tu pago. Ya lo estamos preparando y te avisamos por acá cuando sale. 🎉`);
     await cerrarPorVenta(conv, etiqueta, "pago aprobado por la tienda");
   } catch (e) {
     console.error("[bot-vendedor] aviso de pago aprobado", (e as Error).message);
