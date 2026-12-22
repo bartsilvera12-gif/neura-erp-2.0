@@ -6,7 +6,7 @@ import type { Contadores, Cursor, FilaBandeja, Mensaje, OpcionesBandeja, PaginaB
 const B = "/api/conversaciones";
 
 /** asesor: id de usuario, o SIN_ASIGNAR para las que no tienen asesor. */
-export type FiltrosBandeja = { vista: Vista; q: string; canal: string; asesor: string; cola?: string };
+export type FiltrosBandeja = { vista: Vista; q: string; canal: string; asesor: string; cola?: string; /** Solo donde el cliente escribió hoy. */ hoy?: boolean };
 export const SIN_ASIGNAR = "__sin__";
 
 export function pedirBandeja(f: FiltrosBandeja, cursor: Cursor | null, signal?: AbortSignal): Promise<PaginaBandeja> {
@@ -16,6 +16,7 @@ export function pedirBandeja(f: FiltrosBandeja, cursor: Cursor | null, signal?: 
   if (f.asesor === SIN_ASIGNAR) sp.set("sin_asignar", "1");
   else if (f.asesor) sp.set("asignado", f.asesor);
   if (f.cola) sp.set("cola", f.cola);
+  if (f.hoy) sp.set("hoy", "1");
   if (cursor?.offset != null) sp.set("offset", String(cursor.offset));
   else if (cursor) {
     sp.set("cursor_at", cursor.at);

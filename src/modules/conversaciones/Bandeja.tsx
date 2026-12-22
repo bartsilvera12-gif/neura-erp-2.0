@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
-import { Bot, CheckCircle2, FlaskConical, Headset, MessageSquarePlus, MessagesSquare, MoreHorizontal, Zap } from "lucide-react";
+import { Bot, CalendarDays, CheckCircle2, FlaskConical, Headset, MessageSquarePlus, MessagesSquare, MoreHorizontal, Zap } from "lucide-react";
 import { BarraFiltros } from "@/components/EncabezadoPagina";
 import { MenuAcciones } from "@/components/MenuAcciones";
 import { Select } from "@/components/Select";
@@ -66,6 +66,8 @@ export function Bandeja() {
   const conBot = vista === "bot";
   const [texto, setTexto] = useState("");
   const [q, setQ] = useState("");
+  /** Solo los chats donde el cliente escribió hoy (en la pestaña elegida). */
+  const [soloHoy, setSoloHoy] = useState(false);
   const [canal, setCanal] = useState("");
   const [asesor, setAsesor] = useState("");
   const [cola, setCola] = useState("");
@@ -100,7 +102,7 @@ export function Bandeja() {
     return () => window.clearTimeout(t);
   }, [texto]);
 
-  const filtros = useMemo(() => ({ vista, q, canal, cola, asesor: vista === "todas" || vista === "cerradas" ? asesor : "" }), [vista, q, canal, cola, asesor]);
+  const filtros = useMemo(() => ({ vista, q, canal, cola, asesor: vista === "todas" || vista === "cerradas" ? asesor : "", hoy: soloHoy }), [vista, q, canal, cola, asesor, soloHoy]);
   const b = useBandeja({ empresaId: me?.empresaId ?? null, yo: opciones?.yo ?? null, filtros });
 
   // Enlace directo ?c=<conversación> (al entrar o desde la campanita estando acá); la URL
@@ -257,6 +259,19 @@ export function Bandeja() {
           })}
         </ScrollHorizontal>
         )}
+        <button
+          type="button"
+          aria-pressed={soloHoy}
+          onClick={() => setSoloHoy((x) => !x)}
+          title="Mostrar solo los chats donde el cliente escribió hoy"
+          className={`inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold shadow-sm transition-colors max-md:min-h-10 ${
+            soloHoy ? "border-[var(--brand)] bg-[var(--brand)] text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+          }`}
+        >
+          <CalendarDays className="h-3.5 w-3.5" aria-hidden />
+          Hoy
+          {soloHoy && !b.cargando ? <span className="rounded-full bg-white/25 px-1.5 text-[10px] font-bold tabular-nums">{b.filas.length}</span> : null}
+        </button>
         <BarraFiltros
           plano
           className="min-w-0 md:min-w-[18rem] md:flex-1"

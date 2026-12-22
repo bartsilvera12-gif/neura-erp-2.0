@@ -66,7 +66,7 @@ export function useBandeja({ empresaId, yo, filtros }: { empresaId: string | nul
     }
   }, [yo]);
 
-  const claveFiltros = `${filtros.vista}|${filtros.q}|${filtros.canal}|${filtros.asesor}|${filtros.cola ?? ""}`;
+  const claveFiltros = `${filtros.vista}|${filtros.q}|${filtros.canal}|${filtros.asesor}|${filtros.cola ?? ""}|${filtros.hoy ? 1 : 0}`;
   useEffect(() => {
     setFilas([]);
     setSiguiente(null);
