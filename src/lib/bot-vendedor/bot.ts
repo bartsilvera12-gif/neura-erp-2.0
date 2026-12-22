@@ -14,6 +14,7 @@
  * después finalizó el chat: Finalizar le devuelve el chat al bot). "Asesor" o el pedido explícito
  * del cliente lo pasan a una persona.
  */
+import { agenciasTSI } from "@/lib/bot-vendedor/transportadoras/tsi";
 import { linkDeMaps, lugarDeUbicacion, textoLugar, ubicacionDeLinkMaps } from "@/lib/bot-vendedor/geo";
 import Anthropic from "@anthropic-ai/sdk";
 import { systemClient } from "@/lib/supabase/clients";
@@ -578,6 +579,13 @@ export const HERRAMIENTAS: Anthropic.Beta.BetaToolUnion[] = [
     strict: true,
   },
   {
+    name: "agencia_tsi_cercana",
+    description:
+      "Para clientes FUERA de la zona de delivery que van por encomienda con TSI: busca la agencia TSI más cercana (por la ubicación que mandó o por el nombre de su ciudad), con dirección, horario, WhatsApp y link del mapa, y si TSI entrega en la puerta en su localidad.",
+    input_schema: obj({ ciudad: { type: "string", description: "Ciudad o localidad del cliente. Vacío si mandó la ubicación." } }, ["ciudad"]),
+    strict: true,
+  },
+  {
     name: "completar_entrega",
     description:
       "El cliente YA tiene un pedido registrado (pagado o esperando el pago) y recién ahora manda lo que faltaba para la entrega: su ubicación/dirección, el nombre de quien recibe o la ciudad y el costo del envío. Lo anota en ese pedido (no crea otro). Dejá vacío lo que no mandó.",
@@ -757,6 +765,10 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
           : "Confirmale el pedido con su número y contale que lo preparamos y le avisamos por acá.",
       };
     }
+    case "agencia_tsi_cercana": {
+      const u = s.datos.ubicacion?.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+      return agenciasTSI(u ? [Number(u[1]), Number(u[2])] : null, str("ciudad") || null);
+    }
     case "completar_entrega": {
       // El último pedido de esta charla que todavía no salió a reparto.
       const fin = await ultimaFinalizada(conv.id, true);
@@ -880,7 +892,8 @@ async function conversar(ctx: Ctx, mensajes: Anthropic.Beta.BetaMessageParam[]):
       fallbacks: "default",
       output_config: { effort: "low" },
       system,
-      tools: HERRAMIENTAS,
+      // La de TSI solo para las tiendas que la nombran en sus instrucciones (las que despachan por TSI).
+      tools: HERRAMIENTAS.filter((t) => !("name" in t) || t.name !== "agencia_tsi_cercana" || /\bTSI\b/.test(ctx.cfg.instrucciones ?? "")),
       messages: conversacion,
     });
     if (r.stop_reason === "refusal") return null;
