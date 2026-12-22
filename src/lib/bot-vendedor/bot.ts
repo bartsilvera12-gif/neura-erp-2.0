@@ -576,6 +576,20 @@ export const HERRAMIENTAS: Anthropic.Beta.BetaToolUnion[] = [
     strict: true,
   },
   {
+    name: "completar_entrega",
+    description:
+      "El cliente YA tiene un pedido registrado (pagado o esperando el pago) y recién ahora manda lo que faltaba para la entrega: su ubicación/dirección, el nombre de quien recibe o la ciudad y el costo del envío. Lo anota en ese pedido (no crea otro). Dejá vacío lo que no mandó.",
+    input_schema: obj(
+      {
+        nombre: { type: "string", description: "Nombre de quien recibe. Vacío si no lo dio." },
+        direccion: { type: "string", description: "Dirección y referencias. Vacío si solo mandó la ubicación de WhatsApp o no la dio." },
+        nota: { type: "string", description: "Ciudad y costo del envío (ej. \"Ciudad según mapa: Luque. Envío Gs 30.000\"). Vacío si no cambia." },
+      },
+      ["nombre", "direccion", "nota"],
+    ),
+    strict: true,
+  },
+  {
     name: "pagar_mitad",
     description:
       "El cliente YA tiene un pedido registrado esperando el pago y no quiere transferir el total: si las instrucciones de la tienda lo permiten y ACEPTÓ la segunda opción, el pedido pasa a pagarse 50% ahora y el resto al recibir. Devuelve cuánto transferir.",
@@ -740,6 +754,26 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
             `\nIMPORTANTE: el pedido ${ped.etiqueta} todavía NO está confirmado. Decile que quedó RESERVADO con ese número y que se confirma apenas nos llegue el comprobante. No digas "pedido confirmado" ni uses 🎉 todavía. El plazo de entrega se cuenta desde que paga.`
           : "Confirmale el pedido con su número y contale que lo preparamos y le avisamos por acá.",
       };
+    }
+    case "completar_entrega": {
+      // El último pedido de esta charla que todavía no salió a reparto.
+      const fin = await ultimaFinalizada(conv.id, true);
+      let q = db().from("pedidos_mostrador").select("id, numero, nota, direccion").eq("conversacion_id", conv.id).eq("origen", "whatsapp")
+        .in("estado", ["whatsapp", "en_caja"]).order("creado_at", { ascending: false }).limit(1);
+      if (fin) q = q.gt("creado_at", fin);
+      const { data: ult } = await q;
+      const p = ((ult ?? []) as { id: string; numero: number; nota: string | null; direccion: string | null }[])[0];
+      if (!p) return { error: "No hay un pedido registrado en esta charla para completar." };
+      const cambios: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (str("nombre")) cambios.cliente_nombre = str("nombre").slice(0, 120);
+      const dir = [str("direccion"), s.datos.ubicacion && s.datos.ubicacion_lugar ? `Ubicación en el mapa: ${s.datos.ubicacion_lugar}` : ""].filter(Boolean).join(" · ");
+      if (dir) cambios.direccion = dir.slice(0, 500);
+      if (s.datos.ubicacion) cambios.ubicacion = s.datos.ubicacion.slice(0, 200);
+      if (str("nota")) cambios.nota = [str("nota"), (p.nota ?? "").replace(/^Falta la ubicación[^·]*·?\s*/i, "")].filter(Boolean).join(" · ").slice(0, 500);
+      if (Object.keys(cambios).length === 1) return { error: "No mandó nada nuevo para anotar." };
+      const { error: e } = await db().from("pedidos_mostrador").update(cambios).eq("id", p.id);
+      if (e) return { error: "No se pudo anotar en el pedido." };
+      return { pedido: `P-${String(p.numero).padStart(4, "0")}`, siguiente: "Listo, quedó anotado en el pedido. Confirmale corto que ya tenemos todo y cuándo se lo llevamos." };
     }
     case "pagar_mitad": {
       if (!s.pedido_id) return { error: "No hay un pedido esperando el pago en esta charla." };
