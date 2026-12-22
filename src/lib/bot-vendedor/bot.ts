@@ -516,6 +516,25 @@ async function resumenCarrito(s: Sesion): Promise<{ texto: string; total: number
   return { texto: `${lineas.map((l) => `${l.cantidad} × ${l.p.nombre} (${gs(precioDe(l.p))} c/u)`).join("; ")}. Total ${gs(total)}`, total, lineas };
 }
 
+/** Los datos de transportadora que mandó el bot, sin vacíos; null si no es encomienda (receta 201). */
+function datosEncomienda(v: unknown): Record<string, string> | null {
+  if (!v || typeof v !== "object") return null;
+  const out: Record<string, string> = {};
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    const t = typeof x === "string" ? x.trim().slice(0, 200) : "";
+    if (t) out[k] = t;
+  }
+  return out.transportadora || out.cedula || out.agencia ? out : null;
+}
+/** Guarda la encomienda en el pedido (mezcla con lo que ya tenía). Sin la receta 201, no hace nada. */
+async function guardarEncomienda(pedidoId: string, nuevos: Record<string, string> | null): Promise<void> {
+  if (!nuevos) return;
+  const { data, error } = await db().from("pedidos_mostrador").select("encomienda").eq("id", pedidoId).maybeSingle();
+  if (error) return;
+  const previa = ((data as { encomienda?: Record<string, string> | null } | null)?.encomienda) ?? {};
+  await db().from("pedidos_mostrador").update({ encomienda: { ...previa, ...nuevos } }).eq("id", pedidoId);
+}
+
 // ── Herramientas ─────────────────────────────────────────────────────────────
 const obj = (props: Record<string, unknown>, required: string[]) => ({ type: "object" as const, properties: props, required, additionalProperties: false });
 
@@ -573,8 +592,22 @@ export const HERRAMIENTAS: Anthropic.Beta.BetaToolUnion[] = [
           type: "boolean",
           description: "true SOLO si las instrucciones de la tienda permiten pagar la mitad como segunda opción, el cliente no quiso pagar el total por adelantado y ACEPTÓ transferir el 50% ahora y el resto al recibir. false en los demás casos.",
         },
+        encomienda: {
+          type: "object",
+          description: "SOLO si va por transportadora (encomienda al interior). Si es nuestro delivery o retiro, mandá todo vacío.",
+          properties: {
+            transportadora: { type: "string", description: "Ej. TSI, Nasa Golondrina. Vacío si no es encomienda." },
+            ciudad: { type: "string", description: "Ciudad de destino." },
+            nombre_completo: { type: "string", description: "Nombre y apellido de quien retira (como en la cédula)." },
+            cedula: { type: "string", description: "Número de cédula de quien retira." },
+            retiro: { type: "string", enum: ["agencia", "puerta", ""], description: "agencia = retira en la agencia; puerta = se lo llevan a la casa. Vacío si no se sabe." },
+            agencia: { type: "string", description: "Agencia elegida con su dirección (ej. \"TSI Caazapá · Ruta PY 08 Dr. Blas Garay\"). Vacío si es a domicilio o no se sabe." },
+          },
+          required: ["transportadora", "ciudad", "nombre_completo", "cedula", "retiro", "agencia"],
+          additionalProperties: false,
+        },
       },
-      ["nombre", "entrega", "direccion", "forma_pago", "nota", "factura_nombre", "factura_ruc", "pago_total", "pago_mitad"],
+      ["nombre", "entrega", "direccion", "forma_pago", "nota", "factura_nombre", "factura_ruc", "pago_total", "pago_mitad", "encomienda"],
     ),
     strict: true,
   },
@@ -594,8 +627,22 @@ export const HERRAMIENTAS: Anthropic.Beta.BetaToolUnion[] = [
         nombre: { type: "string", description: "Nombre de quien recibe. Vacío si no lo dio." },
         direccion: { type: "string", description: "Dirección y referencias. Vacío si solo mandó la ubicación de WhatsApp o no la dio." },
         nota: { type: "string", description: "Ciudad y costo del envío (ej. \"Ciudad según mapa: Luque. Envío Gs 30.000\"). Vacío si no cambia." },
+        encomienda: {
+          type: "object",
+          description: "SOLO si va por transportadora: lo que el cliente mandó ahora (cédula, nombre completo, agencia…). Dejá vacío lo que no cambia.",
+          properties: {
+            transportadora: { type: "string", description: "Ej. TSI, Nasa Golondrina. Vacío si no es encomienda." },
+            ciudad: { type: "string", description: "Ciudad de destino." },
+            nombre_completo: { type: "string", description: "Nombre y apellido de quien retira (como en la cédula)." },
+            cedula: { type: "string", description: "Número de cédula de quien retira." },
+            retiro: { type: "string", enum: ["agencia", "puerta", ""], description: "agencia = retira en la agencia; puerta = se lo llevan a la casa. Vacío si no se sabe." },
+            agencia: { type: "string", description: "Agencia elegida con su dirección (ej. \"TSI Caazapá · Ruta PY 08 Dr. Blas Garay\"). Vacío si es a domicilio o no se sabe." },
+          },
+          required: ["transportadora", "ciudad", "nombre_completo", "cedula", "retiro", "agencia"],
+          additionalProperties: false,
+        },
       },
-      ["nombre", "direccion", "nota"],
+      ["nombre", "direccion", "nota", "encomienda"],
     ),
     strict: true,
   },
@@ -738,6 +785,7 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
       if (error || !data) return { error: error?.message ?? "No se pudo crear el pedido." };
       const ped = data as Pedido;
       s.pedido_id = ped.id;
+      await guardarEncomienda(ped.id, datosEncomienda(input.encomienda));
       s.carrito = [];
       s.paso = pago === "transferencia" ? "pago" : "charla";
       // Sin transferencia no hay comprobante que esperar: la venta queda hecha y el chat se cierra
@@ -784,8 +832,10 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
       if (dir) cambios.direccion = dir.slice(0, 500);
       if (s.datos.ubicacion) cambios.ubicacion = s.datos.ubicacion.slice(0, 200);
       if (str("nota")) cambios.nota = [str("nota"), (p.nota ?? "").replace(/^Falta la ubicación[^·]*·?\s*/i, "")].filter(Boolean).join(" · ").slice(0, 500);
-      if (Object.keys(cambios).length === 1) return { error: "No mandó nada nuevo para anotar." };
-      const { error: e } = await db().from("pedidos_mostrador").update(cambios).eq("id", p.id);
+      const enc = datosEncomienda(input.encomienda);
+      if (enc) await guardarEncomienda(p.id, enc);
+      if (Object.keys(cambios).length === 1 && !enc) return { error: "No mandó nada nuevo para anotar." };
+      const { error: e } = Object.keys(cambios).length > 1 ? await db().from("pedidos_mostrador").update(cambios).eq("id", p.id) : { error: null };
       if (e) return { error: "No se pudo anotar en el pedido." };
       return { pedido: `P-${String(p.numero).padStart(4, "0")}`, siguiente: "Listo, quedó anotado en el pedido. Confirmale corto que ya tenemos todo y cuándo se lo llevamos." };
     }

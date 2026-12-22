@@ -9,7 +9,7 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Bike, CheckCircle2, ChevronDown, Loader2, MapPin, MessageCircle, Receipt, Route, RotateCw, Send, Store, TriangleAlert, Truck, X } from "lucide-react";
+import { Bike, CheckCircle2, ChevronDown, Loader2, Package, MapPin, MessageCircle, Receipt, Route, RotateCw, Send, Store, TriangleAlert, Truck, X } from "lucide-react";
 import { ALTO_MAX_MODAL, CapaModal } from "@/components/CapaModal";
 import { DndContext, DragOverlay, PointerSensor, TouchSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { apiFetch } from "@/lib/api/client-fetch";
@@ -19,6 +19,7 @@ import { fechaHora } from "@/lib/fecha/paraguay";
 import { formatGs } from "@/modules/caja/lib";
 import { BOTON, BOTON_PRIMARIO } from "@/modules/rrhh/ui";
 import { ArmarRuta, Deliverys, HojasDeRuta } from "@/modules/pedidos-mostrador/RutasDelivery";
+import { Encomiendas } from "@/modules/pedidos-mostrador/Encomiendas";
 import { ESTADOS_PEDIDO_MOSTRADOR, type HojaDeRuta, type Repartidor, type PedidoMostrador } from "@/modules/pedidos-mostrador/tipos";
 
 type Lista = { ahora: string; pedidos: PedidoMostrador[]; rutas?: HojaDeRuta[]; repartidores?: Repartidor[] };
@@ -400,6 +401,7 @@ export default function PedidosWhatsappPage() {
   const permitido = (hacia: ColumnaId) => !!arrastrando && !!desde && desde !== hacia && "accion" in movimiento(arrastrando, desde, hacia);
   const [armarRuta, setArmarRuta] = useState<string[] | null>(null);
   const [verDeliverys, setVerDeliverys] = useState(false);
+  const [verEncomiendas, setVerEncomiendas] = useState(false);
   const paraReparto = pedidos.filter(vaAReparto);
 
   async function mover(p: PedidoMostrador, accion: "aprobar_pago" | "a_caja") {
@@ -444,6 +446,7 @@ export default function PedidosWhatsappPage() {
         acciones={
           <div className="flex flex-wrap gap-2 max-sm:w-full">
             <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => void cargar()}><RotateCw className="h-4 w-4" /> Actualizar</button>
+            <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => setVerEncomiendas(true)}><Package className="h-4 w-4" /> Encomiendas del día</button>
             {lista?.rutas?.length ? (
               <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => document.getElementById("hojas-de-ruta")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
                 <Route className="h-4 w-4" /> Hojas de ruta ({lista.rutas.length})
@@ -478,6 +481,7 @@ export default function PedidosWhatsappPage() {
           </DndContext>
           <p className="text-xs text-slate-500">Arrastrá un pedido a la columna siguiente: a <b>Por preparar</b> para aprobar el pago a mano, a <b>En reparto</b> para sumarlo a una hoja de ruta, o a <b>Caja</b> si retira en el local. Tocalo para ver el detalle.</p>
           <HojasDeRuta rutas={lista.rutas ?? []} onCambio={() => void cargar()} onDeliverys={() => setVerDeliverys(true)} />
+          {verEncomiendas ? <Encomiendas onClose={() => setVerEncomiendas(false)} /> : null}
           {verDeliverys ? <Deliverys repartidores={lista.repartidores ?? []} onClose={() => setVerDeliverys(false)} onCambio={() => void cargar()} /> : null}
           {armarRuta ? (
             <ArmarRuta
