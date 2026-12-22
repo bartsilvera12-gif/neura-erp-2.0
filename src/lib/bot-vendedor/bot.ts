@@ -1010,8 +1010,8 @@ function mensajeComprobante(etiqueta: string, v: Verificacion | null, l: { es_co
   }
   if (!v.fecha) puntos.push(fechaCorta(l?.fecha) ? `• *Fecha:* el comprobante es del ${fechaCorta(l?.fecha)}.` : "• *Fecha:* no se lee la fecha de la transferencia.");
   if (!v.destino) puntos.push(`• *Cuenta:* la transferencia no figura a nuestra cuenta${nuestra ? ` (${nuestra})` : ""}.`);
-  if (v.repetida) puntos.push("• *Número de operación:* ese comprobante ya se usó en otro pedido.");
-  else if (!v.referencia) puntos.push("• *Número de operación:* no se lee en la imagen.");
+  // Receta 202: sin número de operación alcanza (SIPAP no lo muestra); solo se marca si está repetido.
+  if (v.repetida) puntos.push("• *Comprobante:* ese comprobante ya se usó en otro pedido.");
   return [
     `Recibimos tu comprobante para el pedido *${etiqueta}* 🙏 pero todavía no lo pudimos confirmar:`,
     "",
@@ -1035,7 +1035,7 @@ async function tomarComprobante(conv: Conv, s: Sesion, e: EntranteVendedor): Pro
   }
   const ped = data as Pedido;
   const l = lectura as { es_comprobante?: boolean; fecha?: string | null } | null;
-  // Receta 181: la base compara monto, fecha, cuenta de destino y número de operación.
+  // Recetas 181 y 202: la base compara monto, fecha y cuenta de destino, y que el comprobante no esté repetido.
   const v = (data as { verificacion?: Verificacion }).verificacion ?? null;
   // Si no se pudo confirmar, sigue esperando el comprobante: el próximo que mande se vuelve a verificar.
   s.paso = v && !v.ok ? "pago" : "charla";
