@@ -268,7 +268,10 @@ function EntregaTexto({ p }: { p: PedidoMostrador }) {
 
 const haceCuanto = (iso: string) => {
   const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
-  return min < 60 ? `hace ${min} min` : min < 1440 ? `hace ${Math.round(min / 60)} h` : fechaHora(iso);
+  if (min < 60) return `hace ${min} min`;
+  if (min < 1440) return `hace ${Math.round(min / 60)} h`;
+  // Más viejo: día/mes y hora, corto para que entre en la tarjeta ("21/12 17:46").
+  return new Date(iso).toLocaleString("es-PY", { timeZone: "America/Asuncion", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).replace(",", "");
 };
 /** "YVES SAINT LAURENT MYSLF EDP 100ML" → "Yves Saint Laurent Myslf Edp 100ml": más fácil de leer en la tarjeta. */
 const legible = (t: string) => (t === t.toUpperCase() ? t.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()) : t);
@@ -296,8 +299,8 @@ function TarjetaChica({ p, color, onAbrir, enOverlay = false }: { p: PedidoMostr
         enOverlay ? "rotate-1 cursor-grabbing shadow-2xl" : "hover:-translate-y-0.5 hover:shadow-md"}`}
       style={{ borderLeftColor: color }}>
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-sm font-bold text-slate-900">{p.etiqueta}</span>
-        <span className="shrink-0 text-[11px] text-slate-400">{haceCuanto(p.creado_at)}</span>
+        <span className="shrink-0 whitespace-nowrap text-sm font-bold text-slate-900">{p.etiqueta}</span>
+        <span className="min-w-0 truncate text-[11px] text-slate-400">{haceCuanto(p.creado_at)}</span>
       </div>
       <p className="truncate text-sm font-semibold text-slate-700">{p.cliente?.nombre ?? "Sin nombre"}</p>
       <p className="line-clamp-2 min-h-[2rem] text-xs leading-4 text-slate-500">
@@ -307,7 +310,7 @@ function TarjetaChica({ p, color, onAbrir, enOverlay = false }: { p: PedidoMostr
         {p.entrega_ruta?.estado === "en_camino" ? (
           <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-blue-700"><Bike className="h-3 w-3" /> En camino</span>
         ) : p.entrega_ruta?.estado === "asignado" ? (
-          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-slate-600"><Route className="h-3 w-3" /> {p.entrega_ruta.repartidor} · ruta {p.entrega_ruta.ruta_numero}</span>
+          <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-slate-600"><Route className="h-3 w-3 shrink-0" /> <span className="truncate">{p.entrega_ruta.repartidor} · ruta {p.entrega_ruta.ruta_numero}</span></span>
         ) : p.entrega_ruta?.estado === "no_entregado" && columnaDe(p) === "preparar" ? (
           <span className="inline-flex items-center whitespace-nowrap rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-rose-700">No entregado</span>
         ) : p.estado === "en_caja" || p.estado === "cobrado" ? (
@@ -316,8 +319,8 @@ function TarjetaChica({ p, color, onAbrir, enOverlay = false }: { p: PedidoMostr
           <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-4 ${pago.clase}`}>{pago.texto}</span>
         )}
         {p.encomienda ? (
-          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-amber-800">
-            <Package className="h-3 w-3" /> Transportadora{p.encomienda.ciudad ? ` · ${p.encomienda.ciudad}` : ""}
+          <span title={`Transportadora${p.encomienda.ciudad ? ` · ${p.encomienda.ciudad}` : ""}`} className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-amber-800">
+            <Package className="h-3 w-3 shrink-0" /> <span className="truncate">Transportadora{p.encomienda.ciudad ? ` · ${p.encomienda.ciudad}` : ""}</span>
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium leading-4 text-slate-600">
