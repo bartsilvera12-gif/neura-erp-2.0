@@ -156,7 +156,11 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
       </div>
     );
   }
-  const paradasActivas = activas.flatMap((r) => r.paradas);
+  // Con dos rutas a la vez: se trabaja la más vieja; las otras esperan abajo, cerradas, y arrancan
+  // solas cuando esta termina (la ruta se cierra cuando no le queda nada pendiente).
+  const actual = activas[0] ?? null;
+  const siguientes = activas.slice(1);
+  const paradasActivas = actual ? actual.paradas : [];
   const pendientes = paradasActivas.filter((p) => p.estado === "asignado" || p.estado === "en_camino");
   const hechas = paradasActivas.filter((p) => p.estado === "entregado").length;
   const aCobrar = pendientes.reduce((a, p) => a + p.cobrar, 0);
@@ -168,7 +172,7 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
   // Google Maps con todas las paradas que faltan (máx. 10 puntos por link).
   const conMapa = pendientes.filter((p) => p.ubicacion);
   // Punto de partida de la ruta (receta 203): sale de ahí mientras no arrancó ninguna entrega.
-  const partida = activas.find((r) => r.partida)?.partida ?? null;
+  const partida = actual?.partida ?? null;
   const desdePartida = partida && !paradasActivas.some((p) => p.estado !== "asignado");
   const recorrido = conMapa.length
     ? `https://www.google.com/maps/dir/?api=1&travelmode=driving${desdePartida ? `&origin=${partida!.ubicacion.join(",")}` : ""}&destination=${conMapa[conMapa.length - 1].ubicacion!.join(",")}${conMapa.length > 1 ? `&waypoints=${conMapa.slice(0, -1).slice(0, 9).map((p) => p.ubicacion!.join(",")).join("|")}` : ""}`
@@ -205,7 +209,7 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
         </section>
 
         {/* Comentarios de la tienda para la ruta (receta 204). */}
-        {activas.filter((r) => r.comentario).map((r) => (
+        {(actual ? [actual] : []).filter((r) => r.comentario).map((r) => (
           <p key={r.token} className="flex items-start gap-2 rounded-3xl bg-[color-mix(in_srgb,var(--brand)_10%,white)] p-4 text-sm text-slate-800 ring-1 ring-[color-mix(in_srgb,var(--brand)_25%,white)]">
             <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand)]" />
             <span><b className="text-[var(--brand)]">De la tienda:</b> {r.comentario}</span>
@@ -273,6 +277,8 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
           </section>
         ) : null}
 
+        {siguientes.map((r) => <RutaSiguiente key={r.token} r={r} />)}
+
         {cerradas.length || terminadas.length ? (
           <section className="space-y-2">
             <h2 className="px-1 text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Hechas hoy</h2>
@@ -283,6 +289,37 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
         ) : null}
       </main>
     </div>
+  );
+}
+
+/** Una ruta que espera a que termine la actual: cerrada, abajo de todo; se puede mirar sin marcar nada. */
+function RutaSiguiente({ r }: { r: Ruta }) {
+  const [abierta, setAbierta] = useState(false);
+  const n = r.paradas.length;
+  const cobrar = r.paradas.reduce((a, p) => a + p.cobrar, 0);
+  const hora = new Date(r.creado_at).toLocaleTimeString("es-PY", { timeZone: "America/Asuncion", hour: "2-digit", minute: "2-digit", hour12: false });
+  return (
+    <section className="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-200/60">
+      <button type="button" className="flex w-full items-center gap-3 p-4 text-left" onClick={() => setAbierta((v) => !v)} aria-expanded={abierta}>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-100 text-lg">⏭️</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-extrabold text-slate-900">Siguiente: ruta {r.numero}</span>
+          <span className="block text-xs text-slate-500">{n} {n === 1 ? "entrega" : "entregas"} · {cobrar ? `${gs(cobrar)} a cobrar · ` : ""}armada {hora}. Arranca sola cuando termines esta.</span>
+        </span>
+        <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition ${abierta ? "rotate-180" : ""}`} />
+      </button>
+      {abierta ? (
+        <ol className="space-y-1 border-t border-slate-100 px-4 py-3">
+          {r.paradas.map((p, i) => (
+            <li key={p.id} className="flex items-center gap-2 text-sm text-slate-700">
+              <span className="w-5 shrink-0 text-right font-bold tabular-nums text-slate-400">{i + 1}</span>
+              <span className="min-w-0 flex-1 truncate"><b className="font-semibold">{p.cliente}</b>{p.direccion ? ` · ${p.direccion}` : ""}</span>
+              {p.cobrar ? <span className="shrink-0 text-xs font-semibold tabular-nums text-amber-800">{gs(p.cobrar)}</span> : null}
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </section>
   );
 }
 
