@@ -1236,6 +1236,19 @@ async function estadoCierre(convId: string, pedidoId?: string | null): Promise<{
 
 const PEDIR_UBICACION = "Para coordinar la entrega solo nos falta tu *ubicación* 📍: compartila desde WhatsApp (📎 → Ubicación) o mandanos el link de Google Maps.";
 
+/** La última ubicación que mandó el cliente en esta charla (WhatsApp o coordenadas escritas). */
+async function ubicacionReciente(convId: string, desde: string | null): Promise<string | null> {
+  let q = db().from("chat_mensajes").select("tipo, contenido").eq("conversacion_id", convId).eq("from_me", false)
+    .in("tipo", ["ubicacion", "texto"]).order("created_at", { ascending: false }).limit(30);
+  if (desde) q = q.gt("created_at", desde);
+  const { data } = await q;
+  for (const m of (data ?? []) as { tipo: string; contenido: string | null }[]) {
+    const c = coordenadasEnTexto(m.contenido);
+    if (c) return c;
+  }
+  return null;
+}
+
 /** Llegó la ubicación: se anota en el pedido de esta charla que va con delivery y no la tenía. */
 async function anotarUbicacionEnPedido(convId: string, ubicacion: string, lugar: string | null): Promise<void> {
   const fin = await ultimaFinalizada(convId);
@@ -1381,6 +1394,17 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
       s.datos.ubicacion = coordenadasEnTexto(contenido)!;
       const lugar = await lugarDeUbicacion(s.datos.ubicacion);
       s.datos.ubicacion_lugar = lugar ? textoLugar(lugar) : null;
+    }
+    // La ubicación que llegó mientras el bot contestaba otro mensaje no pasó por acá (no tomó el turno):
+    // se busca en los mensajes de esta charla (pasó: David, 23/12, la mandó durante una respuesta).
+    if (!s.datos.ubicacion) {
+      const r = await ubicacionReciente(conv.id, fin);
+      if (r) {
+        s.datos.ubicacion = r;
+        const lugar = await lugarDeUbicacion(r);
+        s.datos.ubicacion_lugar = lugar ? textoLugar(lugar) : null;
+        await anotarUbicacionEnPedido(conv.id, r, s.datos.ubicacion_lugar ?? null);
+      }
     }
     // Si un pedido de esta charla esperaba la ubicación, se anota ya (después de responder se ve si se cierra).
     if (s.datos.ubicacion && (e.tipo === "ubicacion" || linkDeMaps(contenido) || coordenadasEnTexto(contenido))) {
