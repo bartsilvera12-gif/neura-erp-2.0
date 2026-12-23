@@ -2,22 +2,29 @@
  * Una hoja de ruta (receta 196).
  *   POST { accion: "anular" } → lo que no salió vuelve a "Por preparar"; lo que iba en camino queda no entregado.
  *   POST { accion: "mover", pedido_id, a: "arriba" | "abajo" | "final" } → cambia el orden de una entrega que no salió.
+ *   POST { accion: "comentar", pedido_id?, texto } → comentario para el delivery (receta 204): de la entrega,
+ *        o de toda la ruta sin pedido_id. Vacío lo borra.
  */
 import { z } from "zod";
 import { withTenant } from "@/lib/api/with-tenant";
 import { ok, fail } from "@/lib/api/responses";
 import { UUID_RE, idDeRuta } from "@/modules/inventario/server/ids";
-import { anularRuta, moverParada } from "@/lib/entregas/rutas";
+import { anularRuta, comentarRuta, moverParada } from "@/lib/entregas/rutas";
 
 const cuerpo = z.discriminatedUnion("accion", [
   z.object({ accion: z.literal("anular") }),
   z.object({ accion: z.literal("mover"), pedido_id: z.string().uuid(), a: z.enum(["arriba", "abajo", "final"]) }),
+  z.object({ accion: z.literal("comentar"), pedido_id: z.string().uuid().nullish(), texto: z.string().max(500) }),
 ]);
 
 export const POST = withTenant(
   async (ctx, req, input) => {
     const id = idDeRuta(req.url, "rutas");
     if (!id || !UUID_RE.test(id)) return fail("Ruta inválida", 400);
+    if (input.accion === "comentar") {
+      const e = await comentarRuta(ctx.empresaId, id, input.pedido_id ?? null, input.texto);
+      return e ? fail(e, 409) : ok({ guardado: true });
+    }
     if (input.accion === "mover") {
       const e = await moverParada(ctx.empresaId, id, input.pedido_id, input.a);
       return e ? fail(e, 409) : ok({ movido: true });

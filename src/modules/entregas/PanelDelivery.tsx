@@ -7,7 +7,7 @@
  *   - /ruta/<token>: una ruta suelta (links viejos).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bike, CheckCircle2, ChevronDown, Loader2, LocateFixed, MapPin, MessageCircle, Navigation, Package, Phone, TriangleAlert, XCircle } from "lucide-react";
+import { Bike, CheckCircle2, ChevronDown, Loader2, LocateFixed, MapPin, MessageCircle, MessageSquare, Navigation, Package, Phone, TriangleAlert, XCircle } from "lucide-react";
 
 type Parada = {
   id: string; secuencia: number; estado: "asignado" | "en_camino" | "entregado" | "no_entregado"; motivo: string | null; llego_at: string | null; etiqueta: string;
@@ -15,10 +15,13 @@ type Parada = {
   items: { cantidad: number; nombre: string }[]; cobrar: number; envio: { gratis: boolean; monto: number | null } | null; paga_total: boolean;
   /** Km en línea recta desde la parada anterior (o desde el punto de partida). */
   km?: number | null;
+  /** Comentario de la tienda para esta entrega (receta 204). */
+  comentario?: string | null;
 };
 type Ruta = {
   token: string; numero: number; repartidor: string; estado: string; tienda: string; creado_at: string; paradas: Parada[];
   partida?: { nombre: string; ubicacion: [number, number] } | null;
+  comentario?: string | null;
 };
 type Pagina = { nombre: string; tienda: string; rutas: Ruta[] };
 export type FuenteDelivery = { tipo: "ruta" | "repartidor"; token: string };
@@ -196,6 +199,14 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
           <Dato n={aCobrar ? gs(aCobrar).replace("Gs ", "") : "0"} t="Gs a cobrar" chico />
         </section>
 
+        {/* Comentarios de la tienda para la ruta (receta 204). */}
+        {activas.filter((r) => r.comentario).map((r) => (
+          <p key={r.token} className="flex items-start gap-2 rounded-3xl bg-[color-mix(in_srgb,var(--brand)_10%,white)] p-4 text-sm text-slate-800 ring-1 ring-[color-mix(in_srgb,var(--brand)_25%,white)]">
+            <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand)]" />
+            <span><b className="text-[var(--brand)]">De la tienda:</b> {r.comentario}</span>
+          </p>
+        ))}
+
         {/* Lo que tiene que cargar antes de salir: los productos de las entregas que faltan, sumados. */}
         {aRetirar.length ? (
           <section className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/60">
@@ -345,6 +356,7 @@ function TarjetaParada({ rutaToken, p, activa, destacada = false, onCambio, alSa
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[17px] font-extrabold tracking-tight text-slate-900">{p.cliente}</span>
+          {p.comentario && !abierta ? <span className="block truncate text-xs font-semibold text-[var(--brand)]">💬 {p.comentario}</span> : null}
           <span className="block truncate text-xs text-slate-500">
             {p.km != null ? <b className="font-semibold text-slate-700">a {p.km.toLocaleString("es-PY", { maximumFractionDigits: 1 })} km · </b> : null}
             {p.etiqueta}{p.direccion ? ` · ${p.direccion}` : ""}
@@ -368,6 +380,11 @@ function TarjetaParada({ rutaToken, p, activa, destacada = false, onCambio, alSa
             {tel ? <a href={`tel:+${tel}`} className={ACCION}><Phone className="h-5 w-5 text-slate-700" /> Llamar</a> : <span className={`${ACCION} opacity-40`}><Phone className="h-5 w-5" /> Llamar</span>}
             {tel ? <a href={`https://wa.me/${tel}`} target="_blank" rel="noreferrer" className={ACCION}><MessageCircle className="h-5 w-5 text-[#25D366]" /> WhatsApp</a> : <span className={`${ACCION} opacity-40`}><MessageCircle className="h-5 w-5" /> WhatsApp</span>}
           </div>
+          {p.comentario ? (
+            <p className="flex items-start gap-2 rounded-2xl bg-[color-mix(in_srgb,var(--brand)_10%,white)] px-3 py-2.5 text-sm text-slate-800 ring-1 ring-[color-mix(in_srgb,var(--brand)_25%,white)]">
+              <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand)]" /> <span><b className="text-[var(--brand)]">De la tienda:</b> {p.comentario}</span>
+            </p>
+          ) : null}
           {p.nota ? <p className="rounded-2xl bg-amber-50 px-3 py-2.5 text-sm text-amber-900 ring-1 ring-amber-100">📝 {p.nota}</p> : null}
           <div className="space-y-1.5 rounded-2xl bg-slate-50 p-3 text-sm ring-1 ring-slate-100">
             {p.items.map((i, k) => (

@@ -7,7 +7,7 @@
  *   Deliverys   → alta de deliverys y el link fijo de cada uno (se manda una sola vez).
  */
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Bike, CheckCircle2, ChevronsDown, Copy, ExternalLink, Loader2, MapPin, MessageCircle, Pencil, Plus, RefreshCw, Route, TriangleAlert, Users, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bike, CheckCircle2, ChevronsDown, Copy, ExternalLink, Loader2, MapPin, MessageCircle, MessageSquare, Pencil, Plus, RefreshCw, Route, TriangleAlert, Users, X } from "lucide-react";
 import { CapaModal, ALTO_MAX_MODAL } from "@/components/CapaModal";
 import { apiFetch } from "@/lib/api/client-fetch";
 import { fechaHora } from "@/lib/fecha/paraguay";
@@ -284,6 +284,34 @@ export function HojasDeRuta({ rutas, onCambio, onDeliverys }: { rutas: HojaDeRut
   const [error, setError] = useState<string | null>(null);
 
   const [moviendo, setMoviendo] = useState<string | null>(null);
+  // Comentario para el delivery (receta 204): de la ruta (pedido null) o de una entrega.
+  const [comentando, setComentando] = useState<{ ruta: string; pedido: string | null; texto: string } | null>(null);
+  async function guardarComentario() {
+    if (!comentando) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/pedidos-mostrador/whatsapp/rutas/${comentando.ruta}`, { method: "POST", body: JSON.stringify({ accion: "comentar", pedido_id: comentando.pedido, texto: comentando.texto }) });
+      setComentando(null);
+      onCambio();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const editor = (
+    <div className="space-y-1.5">
+      <textarea className={`${INPUT} min-h-16 w-full py-2 text-sm`} maxLength={500} autoFocus placeholder="Ej.: tocar el timbre del costado, recibe desde las 12…"
+        value={comentando?.texto ?? ""} onChange={(e) => setComentando((c) => (c ? { ...c, texto: e.target.value } : c))} />
+      <div className="flex justify-end gap-2">
+        <button type="button" className={BOTON} onClick={() => setComentando(null)} disabled={busy}>Cancelar</button>
+        <button type="button" className={BOTON_PRIMARIO} onClick={() => void guardarComentario()} disabled={busy}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Guardar
+        </button>
+      </div>
+    </div>
+  );
   async function mover(r: HojaDeRuta, pedidoId: string, a: "arriba" | "abajo" | "final") {
     setMoviendo(pedidoId);
     setError(null);
@@ -345,10 +373,17 @@ export function HojasDeRuta({ rutas, onCambio, onDeliverys }: { rutas: HojaDeRut
                   const movible = r.estado === "activa" && p.estado === "asignado";
                   const anterior = r.paradas[i - 1];
                   return (
-                    <li key={p.pedido_id} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1 text-xs text-slate-700 ring-1 ring-slate-200">
+                    <li key={p.pedido_id} className="rounded-lg bg-slate-50 px-2 py-1 text-xs text-slate-700 ring-1 ring-slate-200">
+                      <div className="flex items-center gap-2">
                       <span className="w-4 shrink-0 text-right font-bold tabular-nums text-slate-400">{i + 1}</span>
                       <span className={`h-2 w-2 shrink-0 rounded-full ${PUNTO[p.estado]}`} />
                       <span className="min-w-0 flex-1 truncate"><b className="font-semibold">{p.etiqueta}</b> · {p.cliente}</span>
+                      {r.estado === "activa" && p.estado !== "entregado" ? (
+                        <button type="button" className={`rounded p-1 hover:bg-white ${p.comentario ? "text-[var(--brand)]" : "text-slate-400 hover:text-slate-900"}`}
+                          onClick={() => setComentando({ ruta: r.id, pedido: p.pedido_id, texto: p.comentario ?? "" })} aria-label="Comentario para el delivery" title="Comentario para el delivery">
+                          <MessageSquare className="h-3.5 w-3.5" />
+                        </button>
+                      ) : null}
                       {movible ? (
                         <span className="flex shrink-0 items-center">
                           <button type="button" className="rounded p-1 text-slate-500 hover:bg-white hover:text-slate-900 disabled:opacity-25" disabled={!!moviendo || i === 0 || anterior?.estado !== "asignado"} onClick={() => void mover(r, p.pedido_id, "arriba")} aria-label="Entregar antes" title="Entregar antes"><ArrowUp className="h-3.5 w-3.5" /></button>
@@ -356,10 +391,27 @@ export function HojasDeRuta({ rutas, onCambio, onDeliverys }: { rutas: HojaDeRut
                           <button type="button" className="rounded p-1 text-slate-500 hover:bg-white hover:text-slate-900 disabled:opacity-25" disabled={!!moviendo || i === r.paradas.length - 1} onClick={() => void mover(r, p.pedido_id, "final")} aria-label="Entregar al final" title="Entregar al final"><ChevronsDown className="h-3.5 w-3.5" /></button>
                         </span>
                       ) : null}
+                      </div>
+                      {comentando?.ruta === r.id && comentando.pedido === p.pedido_id ? (
+                        <div className="mt-1.5">{editor}</div>
+                      ) : p.comentario ? (
+                        <p className="mt-0.5 pl-8 text-[11px] italic text-[var(--brand)]">💬 {p.comentario}</p>
+                      ) : null}
                     </li>
                   );
                 })}
               </ol>
+              {/* Comentario para toda la ruta. */}
+              {comentando?.ruta === r.id && comentando.pedido === null ? editor : r.comentario ? (
+                <button type="button" className="rounded-xl bg-[color-mix(in_srgb,var(--brand)_8%,white)] px-3 py-2 text-left text-xs text-slate-700 hover:opacity-90" disabled={r.estado !== "activa"}
+                  onClick={() => setComentando({ ruta: r.id, pedido: null, texto: r.comentario ?? "" })}>
+                  💬 <b>Para el delivery:</b> {r.comentario}
+                </button>
+              ) : r.estado === "activa" ? (
+                <button type="button" className="inline-flex items-center gap-1.5 self-start text-xs font-semibold text-[var(--brand)] hover:underline" onClick={() => setComentando({ ruta: r.id, pedido: null, texto: "" })}>
+                  <MessageSquare className="h-3.5 w-3.5" /> Dejarle un comentario al delivery
+                </button>
+              ) : null}
               {anulando?.id === r.id ? (
                 <div className="space-y-2 rounded-xl bg-rose-50 p-2.5 text-sm text-rose-900">
                   <p>¿Anular la ruta {r.numero}? Lo que no salió vuelve a Por preparar.</p>

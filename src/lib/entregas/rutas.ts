@@ -206,29 +206,35 @@ export async function entregasDePedidos(empresaId: string, pedidoIds: string[]):
 
 export type RutaResumen = {
   id: string; numero: number; repartidor: string; repartidor_id: string | null; repartidor_telefono: string | null; estado: string; token: string; creado_at: string;
-  creado_por_nombre: string | null; paradas: { pedido_id: string; etiqueta: string; cliente: string; estado: EstadoParada }[];
+  creado_por_nombre: string | null; paradas: { pedido_id: string; etiqueta: string; cliente: string; estado: EstadoParada; comentario?: string | null }[];
+  /** Receta 204: comentario de la tienda para toda la ruta. */
+  comentario?: string | null;
 };
 
 /** Rutas activas y las de los últimos 2 días. */
 export async function listarRutas(empresaId: string): Promise<RutaResumen[]> {
   const desde = new Date(Date.now() - 2 * 86_400_000).toISOString();
-  const { data, error } = await db()
-    .from("entregas_rutas")
-    .select("id, numero, repartidor, repartidor_id, repartidor_telefono, estado, token, creado_at, creado_por_nombre, paradas:entregas_paradas(pedido_id, secuencia, estado, pedido:pedidos_mostrador!pedido_id(numero, cliente_nombre))")
-    .eq("empresa_id", empresaId)
-    .or(`estado.eq.activa,creado_at.gte.${desde}`)
-    .neq("estado", "anulada")
-    .order("creado_at", { ascending: false })
-    .limit(30);
+  const leer = (conComentario: boolean) =>
+    db()
+      .from("entregas_rutas")
+      .select(`id, numero, repartidor, repartidor_id, repartidor_telefono, estado, token, creado_at, creado_por_nombre${conComentario ? ", comentario" : ""}, paradas:entregas_paradas(pedido_id, secuencia, estado${conComentario ? ", comentario" : ""}, pedido:pedidos_mostrador!pedido_id(numero, cliente_nombre))`)
+      .eq("empresa_id", empresaId)
+      .or(`estado.eq.activa,creado_at.gte.${desde}`)
+      .neq("estado", "anulada")
+      .order("creado_at", { ascending: false })
+      .limit(30);
+  // Receta 204 (comentarios): sin ella, la columna no existe y se pide sin comentarios.
+  let { data, error } = await leer(true);
+  if (error && /comentario/.test(error.message)) ({ data, error } = await leer(false));
   if (error) {
     if (!/entregas_rutas/.test(error.message)) console.error("[entregas] listar rutas", error.message);
     return [];
   }
-  type F = Omit<RutaResumen, "paradas"> & { paradas: { pedido_id: string; secuencia: number; estado: EstadoParada; pedido: { numero: number; cliente_nombre: string | null } | null }[] };
+  type F = Omit<RutaResumen, "paradas"> & { paradas: { pedido_id: string; secuencia: number; estado: EstadoParada; comentario?: string | null; pedido: { numero: number; cliente_nombre: string | null } | null }[] };
   return ((data ?? []) as unknown as F[]).map((r) => ({
     ...r,
     paradas: [...r.paradas].sort((a, b) => a.secuencia - b.secuencia).map((p) => ({
-      pedido_id: p.pedido_id, etiqueta: etiquetaPedido(p.pedido?.numero ?? 0), cliente: p.pedido?.cliente_nombre ?? "Sin nombre", estado: p.estado,
+      pedido_id: p.pedido_id, etiqueta: etiquetaPedido(p.pedido?.numero ?? 0), cliente: p.pedido?.cliente_nombre ?? "Sin nombre", estado: p.estado, comentario: p.comentario ?? null,
     })),
   }));
 }
@@ -388,6 +394,19 @@ export async function moverParada(empresaId: string, rutaId: string, pedidoId: s
   return null;
 }
 
+/** Comentario de la tienda para el delivery (receta 204): de toda la ruta (pedidoId null) o de una entrega. Vacío lo borra. */
+export async function comentarRuta(empresaId: string, rutaId: string, pedidoId: string | null, texto: string): Promise<string | null> {
+  const { data: r } = await db().from("entregas_rutas").select("id").eq("empresa_id", empresaId).eq("id", rutaId).maybeSingle();
+  if (!r) return "Ruta no encontrada";
+  const comentario = texto.trim().slice(0, 500) || null;
+  const ahora = new Date().toISOString();
+  const { error } = pedidoId
+    ? await db().from("entregas_paradas").update({ comentario, updated_at: ahora }).eq("ruta_id", rutaId).eq("pedido_id", pedidoId)
+    : await db().from("entregas_rutas").update({ comentario, updated_at: ahora }).eq("id", rutaId);
+  if (error) return /comentario/.test(error.message) ? "Falta aplicar la receta 204 (comentarios para el delivery)" : "No se pudo guardar el comentario";
+  return null;
+}
+
 /** Anula una ruta: lo que no salió vuelve a "Por preparar"; lo que iba en camino queda como no entregado. */
 export async function anularRuta(empresaId: string, rutaId: string): Promise<string | null> {
   const { data } = await db().from("entregas_rutas").select("id, estado").eq("empresa_id", empresaId).eq("id", rutaId).maybeSingle();
@@ -414,11 +433,15 @@ export type ParadaPublica = {
   cobrar: number; envio: { gratis: boolean; monto: number | null } | null; paga_total: boolean;
   /** Km en línea recta desde la parada anterior (o desde el punto de partida, la primera). */
   km: number | null;
+  /** Receta 204: comentario de la tienda para esta entrega. */
+  comentario: string | null;
 };
 export type RutaPublica = {
   token: string; numero: number; repartidor: string; estado: string; tienda: string; creado_at: string; paradas: ParadaPublica[];
   /** Desde dónde sale (receta 203). */
   partida: { nombre: string; ubicacion: [number, number] } | null;
+  /** Receta 204: comentario de la tienda para toda la ruta. */
+  comentario: string | null;
 };
 
 async function nombreTienda(empresaId: string): Promise<string> {
@@ -432,21 +455,29 @@ async function nombreTienda(empresaId: string): Promise<string> {
 export async function rutaPorToken(tk: string): Promise<(RutaPublica & { id: string; empresa_id: string; repartidor_id: string | null }) | null> {
   if (!TOKEN_ENTREGA_RE.test(tk)) return null;
   const COLS_RUTA = "id, empresa_id, token, numero, repartidor, repartidor_id, estado, creado_at";
-  let { data, error } = await db().from("entregas_rutas").select(`${COLS_RUTA}, partida_nombre, partida_lat, partida_lng`).eq("token", tk).maybeSingle();
-  if (error) ({ data, error } = await db().from("entregas_rutas").select(COLS_RUTA).eq("token", tk).maybeSingle());  // sin la receta 203
+  // Con las recetas 203 (punto de partida) y 204 (comentario); sin ellas, se pide lo que haya.
+  let { data, error } = await db().from("entregas_rutas").select(`${COLS_RUTA}, partida_nombre, partida_lat, partida_lng, comentario`).eq("token", tk).maybeSingle();
+  if (error) ({ data, error } = await db().from("entregas_rutas").select(`${COLS_RUTA}, partida_nombre, partida_lat, partida_lng`).eq("token", tk).maybeSingle());
+  if (error) ({ data, error } = await db().from("entregas_rutas").select(COLS_RUTA).eq("token", tk).maybeSingle());
   const fila = data as {
     id: string; empresa_id: string; token: string; numero: number; repartidor: string; repartidor_id: string | null; estado: string; creado_at: string;
-    partida_nombre?: string | null; partida_lat?: number | null; partida_lng?: number | null;
+    partida_nombre?: string | null; partida_lat?: number | null; partida_lng?: number | null; comentario?: string | null;
   } | null;
   if (!fila || fila.estado === "anulada") return null;
-  const { partida_nombre, partida_lat, partida_lng, ...ruta } = fila;
+  const { partida_nombre, partida_lat, partida_lng, comentario, ...ruta } = fila;
   const partida = partida_lat != null && partida_lng != null ? { nombre: partida_nombre || "Punto de partida", ubicacion: [partida_lat, partida_lng] as [number, number] } : null;
-  const { data: ps } = await db()
-    .from("entregas_paradas")
-    .select(`id, secuencia, estado, motivo, llego_at, pedido:pedidos_mostrador!pedido_id(${COLS_PEDIDO}, items:pedido_mostrador_items(cantidad, producto_nombre, orden))`)
-    .eq("ruta_id", ruta.id)
-    .order("secuencia");
-  type P = { id: string; secuencia: number; estado: EstadoParada; motivo: string | null; llego_at: string | null; pedido: (FilaPedido & { items: { cantidad: number; producto_nombre: string; orden: number }[] }) | null };
+  const leerParadas = (conComentario: boolean) =>
+    db()
+      .from("entregas_paradas")
+      .select(`id, secuencia, estado, motivo, llego_at${conComentario ? ", comentario" : ""}, pedido:pedidos_mostrador!pedido_id(${COLS_PEDIDO}, items:pedido_mostrador_items(cantidad, producto_nombre, orden))`)
+      .eq("ruta_id", ruta.id)
+      .order("secuencia");
+  let { data: ps, error: ePs } = await leerParadas(true);
+  if (ePs && /comentario/.test(ePs.message)) ({ data: ps } = await leerParadas(false));
+  type P = {
+    id: string; secuencia: number; estado: EstadoParada; motivo: string | null; llego_at: string | null; comentario?: string | null;
+    pedido: (FilaPedido & { items: { cantidad: number; producto_nombre: string; orden: number }[] }) | null;
+  };
   const senaDef = await senaTienda(ruta.empresa_id);
   const paradas = ((ps ?? []) as unknown as P[]).filter((p) => p.pedido).map((p): ParadaPublica => {
     const ped = p.pedido!;
@@ -458,7 +489,7 @@ export async function rutaPorToken(tk: string): Promise<(RutaPublica & { id: str
       cliente: ped.cliente_nombre ?? "Sin nombre", telefono: ped.contacto_telefono, direccion: direccionLegible(ped.direccion),
       ubicacion: coordenadas(ped.ubicacion), nota: ped.nota,
       items: [...(ped.items ?? [])].sort((a, b) => a.orden - b.orden).map((i) => ({ cantidad: Number(i.cantidad), nombre: i.producto_nombre })),
-      cobrar: saldo + (envio?.monto ?? 0), envio, paga_total: pagaTotal, km: null,
+      cobrar: saldo + (envio?.monto ?? 0), envio, paga_total: pagaTotal, km: null, comentario: p.comentario ?? null,
     };
   });
   // Distancia de cada parada desde la anterior con mapa (la primera, desde el punto de partida).
@@ -468,7 +499,7 @@ export async function rutaPorToken(tk: string): Promise<(RutaPublica & { id: str
     if (previo) p.km = Math.round(km(previo, p.ubicacion) * 10) / 10;
     previo = p.ubicacion;
   }
-  return { ...ruta, tienda: await nombreTienda(ruta.empresa_id), paradas, partida };
+  return { ...ruta, tienda: await nombreTienda(ruta.empresa_id), paradas, partida, comentario: comentario ?? null };
 }
 
 /**
