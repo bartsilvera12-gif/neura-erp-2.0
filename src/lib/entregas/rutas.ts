@@ -206,18 +206,29 @@ export async function entregasDePedidos(empresaId: string, pedidoIds: string[]):
 
 export type RutaResumen = {
   id: string; numero: number; repartidor: string; repartidor_id: string | null; repartidor_telefono: string | null; estado: string; token: string; creado_at: string;
-  creado_por_nombre: string | null; paradas: { pedido_id: string; etiqueta: string; cliente: string; estado: EstadoParada; comentario?: string | null; motivo?: string | null }[];
+  creado_por_nombre: string | null; paradas: { pedido_id: string; etiqueta: string; cliente: string; estado: EstadoParada; comentario?: string | null; motivo?: string | null; ciudad?: string | null }[];
   /** Receta 204: comentario de la tienda para toda la ruta. */
   comentario?: string | null;
 };
 
 /** Rutas activas y las de los últimos 2 días. */
+/** La ciudad de una entrega: la que anotó el bot ("Ciudad según mapa: Limpio") o la que figura en la dirección. */
+function ciudadDe(nota: string | null, direccion: string | null): string | null {
+  const n = (nota ?? "").match(/Ciudad según mapa:\s*([^.(·]+)/i)?.[1]?.trim();
+  if (n) return n;
+  // "Fernando de la Mora. Envío Gs 25.000…": la nota empieza con la ciudad.
+  const inicio = (nota ?? "").split(/[.·]/)[0]?.trim() ?? "";
+  if (inicio && inicio.length <= 30 && !/\d|env[ií]o|encomienda|falta|pendiente/i.test(inicio)) return inicio;
+  const m = (direccion ?? "").match(/Mapa:\s*([^·]+)|Ubicación en el mapa:\s*([^·]+)|\(([^)]+)\)/i);
+  return (m?.[1] ?? m?.[2] ?? m?.[3] ?? "").trim().replace(/\s*\((Central|Capital)\)$/i, "") || null;
+}
+
 export async function listarRutas(empresaId: string): Promise<RutaResumen[]> {
   const desde = new Date(Date.now() - 2 * 86_400_000).toISOString();
   const leer = (conComentario: boolean) =>
     db()
       .from("entregas_rutas")
-      .select(`id, numero, repartidor, repartidor_id, repartidor_telefono, estado, token, creado_at, creado_por_nombre${conComentario ? ", comentario" : ""}, paradas:entregas_paradas(pedido_id, secuencia, estado, motivo${conComentario ? ", comentario" : ""}, pedido:pedidos_mostrador!pedido_id(numero, cliente_nombre))`)
+      .select(`id, numero, repartidor, repartidor_id, repartidor_telefono, estado, token, creado_at, creado_por_nombre${conComentario ? ", comentario" : ""}, paradas:entregas_paradas(pedido_id, secuencia, estado, motivo${conComentario ? ", comentario" : ""}, pedido:pedidos_mostrador!pedido_id(numero, cliente_nombre, nota, direccion))`)
       .eq("empresa_id", empresaId)
       .or(`estado.eq.activa,creado_at.gte.${desde}`)
       .neq("estado", "anulada")
@@ -230,11 +241,11 @@ export async function listarRutas(empresaId: string): Promise<RutaResumen[]> {
     if (!/entregas_rutas/.test(error.message)) console.error("[entregas] listar rutas", error.message);
     return [];
   }
-  type F = Omit<RutaResumen, "paradas"> & { paradas: { pedido_id: string; secuencia: number; estado: EstadoParada; comentario?: string | null; motivo?: string | null; pedido: { numero: number; cliente_nombre: string | null } | null }[] };
+  type F = Omit<RutaResumen, "paradas"> & { paradas: { pedido_id: string; secuencia: number; estado: EstadoParada; comentario?: string | null; motivo?: string | null; pedido: { numero: number; cliente_nombre: string | null; nota: string | null; direccion: string | null } | null }[] };
   return ((data ?? []) as unknown as F[]).map((r) => ({
     ...r,
     paradas: [...r.paradas].sort((a, b) => a.secuencia - b.secuencia).map((p) => ({
-      pedido_id: p.pedido_id, etiqueta: etiquetaPedido(p.pedido?.numero ?? 0), cliente: p.pedido?.cliente_nombre ?? "Sin nombre", estado: p.estado, comentario: p.comentario ?? null, motivo: p.motivo ?? null,
+      pedido_id: p.pedido_id, etiqueta: etiquetaPedido(p.pedido?.numero ?? 0), cliente: p.pedido?.cliente_nombre ?? "Sin nombre", estado: p.estado, comentario: p.comentario ?? null, motivo: p.motivo ?? null, ciudad: ciudadDe(p.pedido?.nota ?? null, p.pedido?.direccion ?? null),
     })),
   }));
 }

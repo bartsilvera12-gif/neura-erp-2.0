@@ -82,7 +82,7 @@ export type Repartidor = { id: string; nombre: string; telefono: string | null; 
 /** Una hoja de ruta, para el tablero. */
 export type HojaDeRuta = {
   id: string; numero: number; repartidor: string; repartidor_id: string | null; repartidor_telefono: string | null; estado: string; creado_at: string;
-  creado_por_nombre: string | null; link: string; paradas: { pedido_id: string; etiqueta: string; cliente: string; estado: EstadoParadaRuta; comentario?: string | null; motivo?: string | null }[];
+  creado_por_nombre: string | null; link: string; paradas: { pedido_id: string; etiqueta: string; cliente: string; estado: EstadoParadaRuta; comentario?: string | null; motivo?: string | null; ciudad?: string | null }[];
   /** Receta 204: comentario de la tienda para toda la ruta. */
   comentario?: string | null;
 };

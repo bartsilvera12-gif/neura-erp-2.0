@@ -427,7 +427,7 @@ export function HojasDeRuta({ rutas, onCambio, onDeliverys }: { rutas: HojaDeRut
                       <div className="flex items-center gap-2">
                       <span className="w-4 shrink-0 text-right font-bold tabular-nums text-slate-400">{i + 1}</span>
                       <span className={`h-2 w-2 shrink-0 rounded-full ${PUNTO[p.estado]}`} />
-                      <span className="min-w-0 flex-1 truncate"><b className="font-semibold">{p.etiqueta}</b> · {p.cliente}</span>
+                      <span className="min-w-0 flex-1 truncate"><b className="font-semibold">{p.etiqueta}</b> · {p.cliente}{p.ciudad ? <span className="text-slate-400"> · {p.ciudad}</span> : null}</span>
                       {p.estado === "asignado" && p.motivo?.startsWith("Más tarde") ? (
                         <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800" title={p.motivo}>🕐 Más tarde</span>
                       ) : p.estado === "no_entregado" && p.motivo ? (
