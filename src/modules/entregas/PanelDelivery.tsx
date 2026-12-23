@@ -312,8 +312,10 @@ function TarjetaParada({ rutaToken, p, activa, destacada = false, onCambio, alSa
   const [motivo, setMotivo] = useState("");
   const [abierta, setAbierta] = useState(destacada);
   const cerrada = p.estado === "entregado" || p.estado === "no_entregado";
+  // "Más tarde" (el cliente no podía): sigue en la ruta, al final, hasta que el delivery lo resuelva.
+  const pospuesta = p.estado === "asignado" && !!p.motivo?.startsWith("Más tarde");
 
-  async function marcar(accion: "en_camino" | "llegue" | "entregado" | "no_entregado") {
+  async function marcar(accion: "en_camino" | "llegue" | "entregado" | "no_entregado" | "mas_tarde") {
     // Al salir hacia un cliente arranca el GPS (es un toque del delivery: el celular puede pedir permiso).
     if (accion === "en_camino") alSalir();
     setBusy(accion);
@@ -356,6 +358,7 @@ function TarjetaParada({ rutaToken, p, activa, destacada = false, onCambio, alSa
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[17px] font-extrabold tracking-tight text-slate-900">{p.cliente}</span>
+          {pospuesta ? <span className="block truncate text-xs font-semibold text-amber-700">🕐 Pidió más tarde: llamalo antes</span> : null}
           {p.comentario && !abierta ? <span className="block truncate text-xs font-semibold text-[var(--brand)]">💬 {p.comentario}</span> : null}
           <span className="block truncate text-xs text-slate-500">
             {p.km != null ? <b className="font-semibold text-slate-700">a {p.km.toLocaleString("es-PY", { maximumFractionDigits: 1 })} km · </b> : null}
@@ -416,10 +419,23 @@ function TarjetaParada({ rutaToken, p, activa, destacada = false, onCambio, alSa
               </div>
             ) : p.estado === "asignado" ? (
               <div className="space-y-1.5">
+                {pospuesta ? (
+                  <p className="rounded-2xl bg-amber-50 px-3 py-2.5 text-sm text-amber-900 ring-1 ring-amber-200">
+                    🕐 <b>El cliente pidió más tarde.</b> Llamalo o escribile antes de ir. Si no responde, tocá &quot;No se pudo&quot; (si nadie lo resuelve, a las 19 h vuelve solo a la tienda).
+                  </p>
+                ) : null}
                 <button type="button" className="flex min-h-[58px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--brand)] text-[17px] font-extrabold text-white shadow-md shadow-[color-mix(in_srgb,var(--brand)_35%,transparent)] active:scale-[0.99] disabled:opacity-60" onClick={() => void marcar("en_camino")} disabled={!!busy}>
                   {busy === "en_camino" ? <Loader2 className="h-5 w-5 animate-spin" /> : <Bike className="h-5 w-5" />} Salgo para allá
                 </button>
                 <p className="text-center text-[11px] text-slate-400">Le avisamos al cliente por WhatsApp que vas en camino.</p>
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  {pospuesta ? null : (
+                    <button type="button" className="flex min-h-11 items-center justify-center gap-1 rounded-2xl bg-white text-sm font-semibold text-amber-700 ring-1 ring-amber-200 disabled:opacity-50" onClick={() => void marcar("mas_tarde")} disabled={!!busy}>
+                      {busy === "mas_tarde" ? <Loader2 className="h-4 w-4 animate-spin" /> : "🕐"} Más tarde
+                    </button>
+                  )}
+                  <button type="button" className={`min-h-11 rounded-2xl bg-white text-sm font-semibold text-rose-600 ring-1 ring-rose-200 ${pospuesta ? "col-span-2" : ""}`} onClick={() => setFallo(true)} disabled={!!busy}>No se pudo</button>
+                </div>
               </div>
             ) : (
               <div className="space-y-2">
@@ -430,12 +446,16 @@ function TarjetaParada({ rutaToken, p, activa, destacada = false, onCambio, alSa
                     {busy === "llegue" ? <Loader2 className="h-5 w-5 animate-spin" /> : <MapPin className="h-5 w-5" />} Llegué
                   </button>
                 )}
-                <div className="grid grid-cols-[1fr_auto] gap-2">
-                  <button type="button" className="flex min-h-[58px] items-center justify-center gap-2 rounded-2xl bg-emerald-600 text-[17px] font-extrabold text-white shadow-md shadow-emerald-600/25 active:scale-[0.99] disabled:opacity-60" onClick={() => void marcar("entregado")} disabled={!!busy}>
-                    {busy === "entregado" ? <Loader2 className="h-5 w-5 animate-spin" /> : <CheckCircle2 className="h-5 w-5" />} Entregado
+                <button type="button" className="flex min-h-[58px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 text-[17px] font-extrabold text-white shadow-md shadow-emerald-600/25 active:scale-[0.99] disabled:opacity-60" onClick={() => void marcar("entregado")} disabled={!!busy}>
+                  {busy === "entregado" ? <Loader2 className="h-5 w-5 animate-spin" /> : <CheckCircle2 className="h-5 w-5" />} Entregado
+                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" className="flex min-h-12 items-center justify-center gap-1 rounded-2xl bg-white text-sm font-semibold text-amber-700 ring-1 ring-amber-200 disabled:opacity-50" onClick={() => void marcar("mas_tarde")} disabled={!!busy}>
+                    {busy === "mas_tarde" ? <Loader2 className="h-4 w-4 animate-spin" /> : "🕐"} Más tarde
                   </button>
-                  <button type="button" className="min-h-[58px] rounded-2xl bg-white px-4 text-sm font-semibold text-rose-600 ring-1 ring-rose-200" onClick={() => setFallo(true)} disabled={!!busy}>No se pudo</button>
+                  <button type="button" className="min-h-12 rounded-2xl bg-white text-sm font-semibold text-rose-600 ring-1 ring-rose-200" onClick={() => setFallo(true)} disabled={!!busy}>No se pudo</button>
                 </div>
+                <p className="text-center text-[11px] text-slate-400">&quot;Más tarde&quot;: el cliente no puede ahora. Pasa al final de tu lista y le avisamos.</p>
               </div>
             )
           ) : null}

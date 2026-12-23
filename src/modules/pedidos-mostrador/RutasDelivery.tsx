@@ -428,6 +428,11 @@ export function HojasDeRuta({ rutas, onCambio, onDeliverys }: { rutas: HojaDeRut
                       <span className="w-4 shrink-0 text-right font-bold tabular-nums text-slate-400">{i + 1}</span>
                       <span className={`h-2 w-2 shrink-0 rounded-full ${PUNTO[p.estado]}`} />
                       <span className="min-w-0 flex-1 truncate"><b className="font-semibold">{p.etiqueta}</b> · {p.cliente}</span>
+                      {p.estado === "asignado" && p.motivo?.startsWith("Más tarde") ? (
+                        <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800" title={p.motivo}>🕐 Más tarde</span>
+                      ) : p.estado === "no_entregado" && p.motivo ? (
+                        <span className="max-w-[40%] shrink-0 truncate rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700" title={p.motivo}>{p.motivo}</span>
+                      ) : null}
                       {r.estado === "activa" && p.estado !== "entregado" ? (
                         <button type="button" className={`rounded p-1 hover:bg-white ${p.comentario ? "text-[var(--brand)]" : "text-slate-400 hover:text-slate-900"}`}
                           onClick={() => setComentando({ ruta: r.id, pedido: p.pedido_id, texto: p.comentario ?? "" })} aria-label="Comentario para el delivery" title="Comentario para el delivery">

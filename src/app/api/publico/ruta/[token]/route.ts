@@ -1,7 +1,8 @@
 /**
  * API PÚBLICA (sin sesión) de la hoja de ruta del delivery (receta 196): /ruta/<token>.
  *   GET  → la ruta con sus paradas en orden.
- *   POST { parada, accion: "en_camino" | "llegue" | "entregado" | "no_entregado", motivo? } → marca la parada
+ *   POST { parada, accion: "en_camino" | "llegue" | "entregado" | "no_entregado" | "mas_tarde", motivo? } → marca la parada
+ *        ("mas_tarde": el cliente no puede ahora; sigue en la ruta, al final, y se le avisa)
  *        (En camino le manda al cliente el link de seguimiento por WhatsApp; Llegué, que salga a recibirlo).
  *   POST { accion: "ubicacion", lat, lng, precision? } → posición del celular del delivery (receta 197).
  * El token (48 hex) es la llave. Tope por IP en memoria.
@@ -39,10 +40,11 @@ const cuerpo = z.discriminatedUnion("accion", [
   marca.extend({ accion: z.literal("llegue") }),
   marca.extend({ accion: z.literal("entregado") }),
   marca.extend({ accion: z.literal("no_entregado") }),
+  marca.extend({ accion: z.literal("mas_tarde") }),
 ]);
 type Cuerpo =
   | { accion: "ubicacion"; lat: number; lng: number; precision?: number | null }
-  | { accion: "en_camino" | "llegue" | "entregado" | "no_entregado"; parada: string; motivo?: string | null };
+  | { accion: "en_camino" | "llegue" | "entregado" | "no_entregado" | "mas_tarde"; parada: string; motivo?: string | null };
 
 export async function POST(req: NextRequest) {
   const token = tokenDe(req.url);

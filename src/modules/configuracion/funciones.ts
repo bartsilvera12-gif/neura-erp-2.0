@@ -71,7 +71,7 @@ export const MODULOS_APAGADOS_RUBRO: Record<Exclude<Rubro, "personalizado">, Mod
  */
 const ES_LOCAL = process.env.NEXT_PUBLIC_NEURA_LOCAL === "1";
 const MODULOS_SOLO_NUBE = ["crm", "conversaciones"];
-const PANTALLAS_SOLO_NUBE = ["/caja/pedidos-whatsapp"];
+const PANTALLAS_SOLO_NUBE = ["/caja/pedidos-whatsapp", "/caja/deliverys"];
 const soloNube = (moduloId: string, href?: string) => ES_LOCAL && (MODULOS_SOLO_NUBE.includes(moduloId) || (!!href && PANTALLAS_SOLO_NUBE.includes(href)));
 
 /** ¿El módulo del menú (id de module.ts) está apagado? */

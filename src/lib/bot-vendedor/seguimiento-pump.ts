@@ -4,6 +4,7 @@
  * Se apaga con BOT_SEGUIMIENTO=off (por ejemplo, en desarrollo).
  */
 import { correrSeguimientos, rescatarSinRespuesta } from "@/lib/bot-vendedor/bot";
+import { cerrarMasTardeVencidas } from "@/lib/entregas/rutas";
 
 const CADA_MS = 5 * 60_000;
 let arrancado = false;
@@ -23,6 +24,9 @@ export function arrancarSeguimiento(): void {
       // Primero los que quedaron sin respuesta (un deploy corta la respuesta que se estaba armando).
       const rescatados = await rescatarSinRespuesta();
       if (rescatados) console.info(`[bot-rescate] ${rescatados} chats contestados`);
+      // Entregas "Más tarde" que nadie resolvió en el día (desde las 19 h).
+      const vencidas = await cerrarMasTardeVencidas().catch(() => 0);
+      if (vencidas) console.info(`[entregas] ${vencidas} "Más tarde" pasaron a no entregadas`);
       const r = await correrSeguimientos();
       if (r.enviados || r.perdidos) console.info(`[bot-seguimiento] ${r.enviados} enviados · ${r.perdidos} a Perdido`);
     } catch (e) {
