@@ -15,7 +15,7 @@
  * del cliente lo pasan a una persona.
  */
 import { agenciasTSI } from "@/lib/bot-vendedor/transportadoras/tsi";
-import { linkDeMaps, lugarDeUbicacion, textoLugar, ubicacionDeLinkMaps } from "@/lib/bot-vendedor/geo";
+import { coordenadasEnTexto, linkDeMaps, lugarDeUbicacion, textoLugar, ubicacionDeLinkMaps } from "@/lib/bot-vendedor/geo";
 import Anthropic from "@anthropic-ai/sdk";
 import { systemClient } from "@/lib/supabase/clients";
 import { conectorPara, type DestinoChat } from "@/modules/conversaciones/conectores";
@@ -788,8 +788,8 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
       await guardarEncomienda(ped.id, datosEncomienda(input.encomienda));
       s.carrito = [];
       s.paso = pago === "transferencia" ? "pago" : "charla";
-      // Sin transferencia no hay comprobante que esperar: la venta queda hecha y el chat se cierra
-      // (tipificado) después de mandar la respuesta.
+      // La venta se cierra recién con el comprobante confirmado y la ubicación (estadoCierre): un pedido
+      // que paga al recibir queda abierto hasta que la tienda apruebe el pago.
       if (pago !== "transferencia") ctx.ventaCerrada = ped.etiqueta;
       // Pedido que se paga completo (ej. encomienda al interior): la verificación del comprobante (181)
       // espera el total, no la seña.
@@ -802,9 +802,11 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
         if (e) console.error("[bot-vendedor] sena_pct", e.message);
       }
       const sena = Math.ceil((Number(ped.total) * pct) / 100);
+      const sinUbicacion = entrega === "envio" && !datosEncomienda(input.encomienda) && !s.datos.ubicacion;
       return {
         pedido: ped.etiqueta,
         total: gs(Number(ped.total)),
+        ...(sinUbicacion ? { falta_ubicacion: "Todavía no tenemos su ubicación del mapa: pedile que la comparta desde WhatsApp (📎 → Ubicación) o que mande el link de Google Maps. Sin ubicación la venta no se cierra ni sale con el delivery." } : {}),
         siguiente: pago === "transferencia"
           ? (pct < 100
             ? `Pedile que transfiera ${gs(sena)} (${pct}% del total) y que mande la foto del comprobante por este chat. El resto, ${gs(Number(ped.total) - sena)}, lo paga al recibir. Datos para transferir:\n${textoCuentas(cfg.cuentas)}`
@@ -1043,8 +1045,13 @@ async function tomarComprobante(conv: Conv, s: Sesion, e: EntranteVendedor): Pro
   const { data: cfgCuentas } = await db().from("bot_vendedor_config").select("cuentas").eq("empresa_id", conv.empresa_id).maybeSingle();
   const aviso = mensajeComprobante(ped.etiqueta, v, l, ((cfgCuentas as { cuentas?: Cuenta[] } | null)?.cuentas ?? []) as Cuenta[]);
   await enviar(conv, aviso);
-  if (v?.ok) await cerrarPorVenta(conv, ped.etiqueta, "pago verificado");
-  else await segmentar(conv, s);
+  // Pago listo: se cierra solo si ya está la ubicación (delivery); si falta, se la pide y el chat sigue abierto.
+  const cierre = v?.ok ? await estadoCierre(conv.id, ped.id) : null;
+  if (cierre && !cierre.falta) await cerrarPorVenta(conv, ped.etiqueta, "pago verificado");
+  else {
+    if (cierre?.falta === "ubicacion") await enviar(conv, PEDIR_UBICACION);
+    await segmentar(conv, s);
+  }
 }
 
 /** Si el último mensaje del cliente llegó hace menos de RAFAGA_MS (5 s), espera a que termine de escribir (hasta 3 veces). */
@@ -1187,6 +1194,61 @@ async function tipificacionVenta(empresaId: string): Promise<{ familia: string; 
  * como el botón Finalizar de la bandeja. El próximo mensaje del cliente arranca una charla nueva; el
  * bot igual sigue viendo ese pedido por si pregunta cuándo llega. Nunca tira.
  */
+// ── ¿Se puede cerrar la venta? ───────────────────────────────────────────────
+type PedidoCierre = {
+  id: string; numero: number; estado: string; entrega: string | null; ubicacion: string | null; direccion: string | null;
+  pago_estado: string | null; comprobante_lectura: { verificacion?: { ok?: boolean } } | null; encomienda?: unknown;
+};
+const COLS_CIERRE = "id, numero, estado, entrega, ubicacion, direccion, pago_estado, comprobante_lectura";
+
+/**
+ * La venta se cierra (chat tipificado VENTAS, CRM en Cerrado) recién cuando el pedido tiene el pago
+ * confirmado (comprobante verificado o aprobado, o ya en caja) Y, si va con nuestro delivery, la
+ * ubicación del mapa (WhatsApp, link de Google Maps o coordenadas). Encomiendas y retiros no la piden.
+ * Sin pedidoId: el último pedido de la charla actual (después del último Finalizar). null = no hay.
+ */
+async function estadoCierre(convId: string, pedidoId?: string | null): Promise<{ id: string; etiqueta: string; falta: null | "comprobante" | "ubicacion" } | null> {
+  const leer = async (cols: string) => {
+    let q = db().from("pedidos_mostrador").select(cols).eq("conversacion_id", convId).eq("origen", "whatsapp").not("estado", "in", "(anulado,vencido)");
+    if (pedidoId) q = q.eq("id", pedidoId);
+    else {
+      const fin = await ultimaFinalizada(convId);
+      if (fin) q = q.gt("creado_at", fin);
+    }
+    return q.order("creado_at", { ascending: false }).limit(1);
+  };
+  // Receta 201 (encomienda): sin ella, la columna no existe.
+  let { data, error } = await leer(`${COLS_CIERRE}, encomienda`);
+  if (error) ({ data, error } = await leer(COLS_CIERRE));
+  const p = ((data ?? []) as unknown as PedidoCierre[])[0];
+  if (!p) return null;
+  const etiqueta = `P-${String(p.numero).padStart(4, "0")}`;
+  const pagado = p.estado === "en_caja" || p.estado === "cobrado" || (p.pago_estado === "comprobante" && !!p.comprobante_lectura?.verificacion?.ok);
+  if (!pagado) return { id: p.id, etiqueta, falta: "comprobante" };
+  if (p.entrega === "envio" && !p.encomienda && !p.ubicacion) {
+    // Coordenadas escritas en la dirección: cuentan como ubicación (y se guardan como punto del mapa).
+    const c = coordenadasEnTexto(p.direccion);
+    if (!c) return { id: p.id, etiqueta, falta: "ubicacion" };
+    await db().from("pedidos_mostrador").update({ ubicacion: c }).eq("id", p.id);
+  }
+  return { id: p.id, etiqueta, falta: null };
+}
+
+const PEDIR_UBICACION = "Para coordinar la entrega solo nos falta tu *ubicación* 📍: compartila desde WhatsApp (📎 → Ubicación) o mandanos el link de Google Maps.";
+
+/** Llegó la ubicación: se anota en el pedido de esta charla que va con delivery y no la tenía. */
+async function anotarUbicacionEnPedido(convId: string, ubicacion: string, lugar: string | null): Promise<void> {
+  const fin = await ultimaFinalizada(convId);
+  let q = db().from("pedidos_mostrador").select("id, direccion, ubicacion, entrega").eq("conversacion_id", convId).eq("origen", "whatsapp")
+    .in("estado", ["whatsapp", "en_caja"]).eq("entrega", "envio").is("ubicacion", null).order("creado_at", { ascending: false }).limit(1);
+  if (fin) q = q.gt("creado_at", fin);
+  const { data } = await q;
+  const p = ((data ?? []) as { id: string; direccion: string | null }[])[0];
+  if (!p) return;
+  const dir = [(p.direccion ?? "").replace(/\s*·?\s*PENDIENTE:[^·]*/i, "").trim(), lugar ? `Ubicación en el mapa: ${lugar}` : ""].filter(Boolean).join(" · ");
+  await db().from("pedidos_mostrador").update({ ubicacion: ubicacion.slice(0, 200), direccion: dir.slice(0, 500) || null, updated_at: new Date().toISOString() }).eq("id", p.id);
+}
+
 async function cerrarPorVenta(conv: Conv, etiqueta: string, como: string): Promise<void> {
   // Embudo del CRM: pagó → Cerrado (antes de la nota de cierre, que arranca una charla nueva).
   await moverEnEmbudo(conv, "CERRADO", null, null, `Pedido ${etiqueta}: ${como}`);
@@ -1224,6 +1286,12 @@ export async function avisarPagoAprobado(conversacionId: string | null | undefin
     }
     // mensaje: false → el equipo ya le confirmó por su cuenta: solo se cierra la venta.
     if (o.mensaje !== false) await enviar(conv, `✅ ¡Pedido *${etiqueta}* confirmado! Recibimos tu pago. Ya lo estamos preparando y te avisamos por acá cuando sale. 🎉`);
+    // Sin la ubicación (delivery) no se cierra: se la pide y se cierra cuando la mande.
+    const cierre = await estadoCierre(conv.id, pedidoId);
+    if (cierre?.falta === "ubicacion") {
+      if (o.mensaje !== false) await enviar(conv, PEDIR_UBICACION);
+      return;
+    }
     await cerrarPorVenta(conv, etiqueta, "pago aprobado por la tienda");
   } catch (e) {
     console.error("[bot-vendedor] aviso de pago aprobado", (e as Error).message);
@@ -1308,6 +1376,15 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
         s.datos.ubicacion = r.ubicacion;
         s.datos.ubicacion_lugar = r.lugar ? textoLugar(r.lugar) : null;
       }
+    } else if (coordenadasEnTexto(contenido)) {
+      // Coordenadas escritas ("-25.33, -57.57"): valen como ubicación.
+      s.datos.ubicacion = coordenadasEnTexto(contenido)!;
+      const lugar = await lugarDeUbicacion(s.datos.ubicacion);
+      s.datos.ubicacion_lugar = lugar ? textoLugar(lugar) : null;
+    }
+    // Si un pedido de esta charla esperaba la ubicación, se anota ya (después de responder se ve si se cierra).
+    if (s.datos.ubicacion && (e.tipo === "ubicacion" || linkDeMaps(contenido) || coordenadasEnTexto(contenido))) {
+      await anotarUbicacionEnPedido(conv.id, s.datos.ubicacion, s.datos.ubicacion_lugar ?? null);
     }
 
     // Esperando el comprobante y llegó una foto o un PDF: se toma como comprobante, sin pasar por Claude.
@@ -1376,8 +1453,10 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
       if (respuesta) {
         await enviar(conv, respuesta);
         respondio = true;
-        if (ctx.ventaCerrada) {
-          await cerrarPorVenta(conv, ctx.ventaCerrada, "registrado, paga al recibir");
+        // Se cierra la venta recién con el pago confirmado y la ubicación (si va con delivery): nunca sin comprobante.
+        const cierre = await estadoCierre(conv.id);
+        if (cierre && !cierre.falta) {
+          await cerrarPorVenta(conv, cierre.etiqueta, "pago y entrega completos");
           break;
         }
       } else if (ctx.envios > 0) {

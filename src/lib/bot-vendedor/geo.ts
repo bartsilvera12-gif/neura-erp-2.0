@@ -110,3 +110,9 @@ export async function ubicacionDeLinkMaps(link: string): Promise<{ ubicacion: st
     return null;
   }
 }
+
+/** Coordenadas escritas en un texto ("-25.3377, -57.576"), dentro de Paraguay. */
+export function coordenadasEnTexto(t: string | null | undefined): string | null {
+  const m = (t ?? "").match(/(-2[0-8]\.\d{3,})\s*,\s*(-(?:5[4-9]|6[0-3])\.\d{2,})/);
+  return m ? `${m[1]},${m[2]}` : null;
+}
