@@ -181,7 +181,10 @@ export function ResumenDiario({ onClose }: { onClose: () => void }) {
 type Venta = {
   pedido_id: string; etiqueta: string; cliente: string; telefono: string; total: number; pagado_at: string; entrega: string;
   aprobado_a_mano: boolean; comprobante_url: string | null; comprobante_es_pdf: boolean;
+  /** Todas las fotos o PDF que mandó para pagar (la última primero). */
+  comprobantes?: { url: string; es_pdf: boolean }[];
 };
+const fotosDe = (v: Venta) => (v.comprobantes?.length ? v.comprobantes : v.comprobante_url ? [{ url: v.comprobante_url, es_pdf: v.comprobante_es_pdf }] : []);
 
 /** Quién compró ese día, con su comprobante al lado (tocá la miniatura para verlo grande). */
 function VentasDelDia({ fecha }: { fecha: string }) {
@@ -214,13 +217,19 @@ function VentasDelDia({ fecha }: { fecha: string }) {
         <ul className="divide-y divide-slate-100">
           {ventas.map((v) => (
             <li key={v.pedido_id} className="flex items-center gap-3 py-2">
-              {v.comprobante_url ? (
-                <button type="button" onClick={() => setGrande(v)} title="Ver comprobante"
-                  className="flex h-14 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200 hover:ring-[var(--brand)]">
-                  {v.comprobante_es_pdf ? <FileText className="h-5 w-5 text-slate-500" /> : (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={v.comprobante_url} alt="Comprobante" className="h-full w-full object-cover" />
-                  )}
+              {fotosDe(v).length ? (
+                <button type="button" onClick={() => setGrande(v)} title={fotosDe(v).length > 1 ? `Ver los ${fotosDe(v).length} comprobantes` : "Ver comprobante"} className="relative flex shrink-0 gap-1">
+                  {fotosDe(v).slice(0, 3).map((f, i) => (
+                    <span key={i} className="flex h-14 w-11 items-center justify-center overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200 hover:ring-[var(--brand)]">
+                      {f.es_pdf ? <FileText className="h-5 w-5 text-slate-500" /> : (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={f.url} alt="Comprobante" className="h-full w-full object-cover" />
+                      )}
+                    </span>
+                  ))}
+                  {fotosDe(v).length > 1 ? (
+                    <span className="absolute -right-1.5 -top-1.5 rounded-full bg-slate-900 px-1.5 text-[10px] font-bold text-white">{fotosDe(v).length}</span>
+                  ) : null}
                 </button>
               ) : (
                 <span className="flex h-14 w-11 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-center text-[9px] leading-tight text-slate-400 ring-1 ring-slate-200">sin foto</span>
@@ -234,19 +243,20 @@ function VentasDelDia({ fecha }: { fecha: string }) {
           ))}
         </ul>
       )}
-      {grande?.comprobante_url ? (
+      {grande && fotosDe(grande).length ? (
         <CapaModal onClose={() => setGrande(null)}>
           <div className={`w-full max-w-lg ${ALTO_MAX_MODAL} space-y-3 overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl`} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between gap-2">
               <p className="text-sm font-bold text-slate-900">Comprobante · {grande.cliente} · {grande.etiqueta} · {gs(grande.total)}</p>
               <button type="button" onClick={() => setGrande(null)} className="rounded-full p-1 text-slate-400 hover:text-slate-700" aria-label="Cerrar"><X className="h-5 w-5" /></button>
             </div>
-            {grande.comprobante_es_pdf ? (
-              <a href={grande.comprobante_url} target="_blank" rel="noreferrer" className={BOTON}><FileText className="h-4 w-4" /> Abrir el PDF</a>
+            {fotosDe(grande).length > 1 ? <p className="text-xs text-slate-500">Mandó {fotosDe(grande).length} comprobantes (el último primero).</p> : null}
+            {fotosDe(grande).map((f, i) => f.es_pdf ? (
+              <a key={i} href={f.url} target="_blank" rel="noreferrer" className={BOTON}><FileText className="h-4 w-4" /> Abrir el PDF{fotosDe(grande).length > 1 ? ` ${i + 1}` : ""}</a>
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={grande.comprobante_url} alt="Comprobante" className="w-full rounded-xl ring-1 ring-slate-200" />
-            )}
+              <img key={i} src={f.url} alt={`Comprobante ${i + 1}`} className="w-full rounded-xl ring-1 ring-slate-200" />
+            ))}
           </div>
         </CapaModal>
       ) : null}

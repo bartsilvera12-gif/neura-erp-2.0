@@ -82,6 +82,8 @@ export type VentaDelDia = {
   entrega: string; aprobado_a_mano: boolean;
   /** Link firmado al comprobante (vale 1 h); null si no mandó foto. */
   comprobante_url: string | null; comprobante_es_pdf: boolean;
+  /** Todas las fotos o PDF que mandó el cliente para pagar ese pedido (si mandó más de uno), la última primero. */
+  comprobantes: { url: string; es_pdf: boolean }[];
 };
 
 /** Las ventas pagadas un día (hora de Paraguay), con el comprobante de cada una para verlo. */
@@ -89,7 +91,7 @@ export async function ventasDelDia(empresaId: string, fecha: string, firmar: (pa
   const db = systemClient();
   const desde = new Date(`${fecha}T00:00:00-03:00`);
   const hasta = new Date(desde.getTime() + 86_400_000);
-  const cols = "id, numero, cliente_nombre, contacto_telefono, total, estado, entrega, nota, creado_at, comprobante_at, comprobante_path, comprobante_mime, comprobante_lectura";
+  const cols = "id, numero, cliente_nombre, contacto_telefono, total, estado, entrega, nota, creado_at, comprobante_at, comprobante_path, comprobante_mime, comprobante_lectura, conversacion_id";
   // Pagado ese día: por la fecha del comprobante (o de carga si no hay); se traen 7 días antes por si se cargó antes.
   const leer = (c: string) => db.from("pedidos_mostrador").select(c).eq("empresa_id", empresaId).eq("origen", "whatsapp").neq("estado", "anulado")
     .gte("creado_at", new Date(desde.getTime() - 7 * 86_400_000).toISOString()).lt("creado_at", hasta.toISOString()).order("comprobante_at");
@@ -100,13 +102,26 @@ export async function ventasDelDia(empresaId: string, fecha: string, firmar: (pa
     id: string; numero: number; cliente_nombre: string | null; contacto_telefono: string | null; total: number | string; estado: string; entrega: string | null;
     nota: string | null; creado_at: string; comprobante_at: string | null; comprobante_path: string | null; comprobante_mime: string | null;
     comprobante_lectura: { verificacion?: { ok?: boolean; manual?: boolean } } | null; encomienda?: { transportadora?: string; ciudad?: string } | null;
+    conversacion_id: string | null;
   };
   const dia = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Asuncion" });
   const ventas = ((data ?? []) as unknown as F[]).filter((p) => {
     const pagado = p.estado === "en_caja" || p.estado === "cobrado" || !!p.comprobante_lectura?.verificacion?.ok;
     return pagado && dia(p.comprobante_at ?? p.creado_at) === fecha;
   });
-  const urls = await firmar(ventas.map((p) => p.comprobante_path).filter((x): x is string => !!x));
+  // Lo que mandó el cliente para pagar: fotos o PDF del chat desde que se armó el pedido hasta 3 h después
+  // del pago (si mandó varios comprobantes, se ven todos; el pedido solo guarda el último).
+  const extras = new Map<string, { path: string; mime: string | null }[]>();
+  for (const p of ventas) {
+    if (!p.conversacion_id) continue;
+    const hastaPago = new Date(Date.parse(p.comprobante_at ?? p.creado_at) + 3 * 3_600_000).toISOString();
+    const { data: ms } = await db.from("chat_mensajes").select("media_path, media_mime, created_at").eq("conversacion_id", p.conversacion_id)
+      .eq("from_me", false).in("tipo", ["imagen", "documento"]).not("media_path", "is", null)
+      .gte("created_at", p.creado_at).lte("created_at", hastaPago).order("created_at", { ascending: false }).limit(8);
+    extras.set(p.id, ((ms ?? []) as { media_path: string; media_mime: string | null }[]).map((m) => ({ path: m.media_path, mime: m.media_mime })));
+  }
+  const todos = [...ventas.map((p) => p.comprobante_path), ...[...extras.values()].flat().map((x) => x.path)].filter((x): x is string => !!x);
+  const urls = await firmar(todos);
   return ventas.map((p) => {
     const tel = (p.contacto_telefono ?? "").replace(/^595/, "0");
     const ciudad = (p.nota ?? "").match(/Ciudad según mapa:\s*([^.(·]+)/i)?.[1]?.trim();
@@ -120,6 +135,15 @@ export async function ventasDelDia(empresaId: string, fecha: string, firmar: (pa
       aprobado_a_mano: !!p.comprobante_lectura?.verificacion?.manual,
       comprobante_url: p.comprobante_path ? urls.get(p.comprobante_path) ?? null : null,
       comprobante_es_pdf: (p.comprobante_mime ?? "").includes("pdf"),
+      comprobantes: (() => {
+        const lista = [
+          ...(p.comprobante_path ? [{ path: p.comprobante_path, mime: p.comprobante_mime }] : []),
+          ...(extras.get(p.id) ?? []),
+        ];
+        const vistos = new Set<string>();
+        return lista.filter((x) => !vistos.has(x.path) && vistos.add(x.path) && urls.has(x.path))
+          .map((x) => ({ url: urls.get(x.path)!, es_pdf: (x.mime ?? "").includes("pdf") }));
+      })(),
     };
   });
 }
