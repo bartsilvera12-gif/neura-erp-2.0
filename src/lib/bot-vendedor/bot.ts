@@ -488,7 +488,15 @@ async function sistemaEstado(s: Sesion, categorias: Categoria[]): Promise<string
   // ¿La charla anterior terminó en una venta cerrada por el bot? Entonces esta es otra charla.
   const ultimoCierre = await ultimaFinalizada(s.conversacion_id);
   const despuesDeVenta = !!ultimoCierre && ultimoCierre !== (await ultimaFinalizada(s.conversacion_id, true));
-  if (pedidos.length && despuesDeVenta) {
+  const minDesdeVenta = despuesDeVenta && ultimoCierre ? Math.round((Date.now() - Date.parse(ultimoCierre)) / 60_000) : null;
+  if (pedidos.length && despuesDeVenta && minDesdeVenta != null && minDesdeVenta * 60_000 < CERRADO_RECIENTE_MS) {
+    // Recién compró: lo que escribe ahora ("gracias", "espero", "¿cuándo llega?") es sobre esa compra.
+    partes.push(
+      `Este cliente ACABA DE COMPRAR (la venta se confirmó hace ${minDesdeVenta < 60 ? `${minDesdeVenta} min` : `${Math.round(minDesdeVenta / 60)} h`}):\n${pedidos.map((p) => p.texto).join("\n")}\n` +
+        "Lo que escribe ahora es casi seguro sobre esa compra (agradece, dice que espera, pregunta cuándo llega o por dónde va). Contestá corto y cálido sobre su pedido (estado y cuándo llega) o agradecé. " +
+        "NO lo saludes como a un cliente nuevo, NO le presentes el producto ni le preguntes cuántos quiere, salvo que él mismo pida otro pedido. Nunca digas que su pedido no existe.",
+    );
+  } else if (pedidos.length && despuesDeVenta) {
     partes.push(
       `Compras anteriores de este cliente (ya cerradas, son reales):\n${pedidos.map((p) => p.texto).join("\n")}\n` +
         "Esta es una charla NUEVA: la anterior terminó con la venta confirmada. Atendelo como a cualquier cliente que escribe: si saluda, respondé con el saludo de siempre de la tienda. " +
