@@ -87,10 +87,13 @@ export type VentaDelDia = {
 };
 
 /** Las ventas pagadas un día (hora de Paraguay), con el comprobante de cada una para verlo. */
-export async function ventasDelDia(empresaId: string, fecha: string, firmar: (paths: string[]) => Promise<Map<string, string>>): Promise<VentaDelDia[]> {
+export async function ventasDelDia(
+  empresaId: string, fecha: string, firmar: (paths: string[]) => Promise<Map<string, string>>, hastaFecha: string = fecha,
+): Promise<VentaDelDia[]> {
   const db = systemClient();
+  // Un día o un rango (desde `fecha` hasta `hastaFecha`, inclusive; hora de Paraguay).
   const desde = new Date(`${fecha}T00:00:00-03:00`);
-  const hasta = new Date(desde.getTime() + 86_400_000);
+  const hasta = new Date(new Date(`${hastaFecha}T00:00:00-03:00`).getTime() + 86_400_000);
   const cols = "id, numero, cliente_nombre, contacto_telefono, total, estado, entrega, nota, creado_at, comprobante_at, comprobante_path, comprobante_mime, comprobante_lectura, conversacion_id";
   // Pagado ese día: por la fecha del comprobante (o de carga si no hay); se traen 7 días antes por si se cargó antes.
   const leer = (c: string) => db.from("pedidos_mostrador").select(c).eq("empresa_id", empresaId).eq("origen", "whatsapp").neq("estado", "anulado")
@@ -107,8 +110,9 @@ export async function ventasDelDia(empresaId: string, fecha: string, firmar: (pa
   const dia = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Asuncion" });
   const ventas = ((data ?? []) as unknown as F[]).filter((p) => {
     const pagado = p.estado === "en_caja" || p.estado === "cobrado" || !!p.comprobante_lectura?.verificacion?.ok;
-    return pagado && dia(p.comprobante_at ?? p.creado_at) === fecha;
-  });
+    const d = dia(p.comprobante_at ?? p.creado_at);
+    return pagado && d >= fecha && d <= hastaFecha;
+  }).sort((a, b) => Date.parse(b.comprobante_at ?? b.creado_at) - Date.parse(a.comprobante_at ?? a.creado_at));
   // Lo que mandó el cliente para pagar: fotos o PDF del chat desde que se armó el pedido hasta 3 h después
   // del pago (si mandó varios comprobantes, se ven todos; el pedido solo guarda el último).
   const extras = new Map<string, { path: string; mime: string | null }[]>();

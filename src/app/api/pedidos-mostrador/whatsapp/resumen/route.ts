@@ -2,7 +2,8 @@
  * Resumen por día del WhatsApp de ventas — Caja › Pedidos de WhatsApp › Resumen por día.
  *   GET ?dias=30          → { dias: DiaResumen[] } (del más nuevo al más viejo)
  *   GET ?dias=30&excel=1  → .xlsx
- *   GET ?ventas=YYYY-MM-DD → { ventas }: cada venta pagada ese día con su comprobante (link firmado)
+ *   GET ?ventas=YYYY-MM-DD[&hasta=YYYY-MM-DD] → { ventas }: cada venta pagada ese día (o en el rango, hasta
+ *        92 días), con sus comprobantes (links firmados), de la más nueva a la más vieja
  */
 import { withTenant } from "@/lib/api/with-tenant";
 import { ok, fail } from "@/lib/api/responses";
@@ -17,9 +18,11 @@ export const GET = withTenant(
     const q = new URL(req.url).searchParams;
     const fecha = q.get("ventas");
     if (fecha) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return fail("Fecha inválida", 400);
+      const hasta = q.get("hasta") || fecha;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || !/^\d{4}-\d{2}-\d{2}$/.test(hasta) || hasta < fecha) return fail("Fecha inválida", 400);
+      if (Date.parse(hasta) - Date.parse(fecha) > 92 * 86_400_000) return fail("Elegí un rango de hasta 3 meses", 400);
       try {
-        const ventas = await ventasDelDia(ctx.empresaId, fecha, (paths) => firmarAdjuntosChat(ctx.empresaId, paths));
+        const ventas = await ventasDelDia(ctx.empresaId, fecha, (paths) => firmarAdjuntosChat(ctx.empresaId, paths), hasta);
         return ok({ ventas }, { headers: { "Cache-Control": "no-store" } });
       } catch (e) {
         console.error("[resumen whatsapp] ventas", (e as Error).message);

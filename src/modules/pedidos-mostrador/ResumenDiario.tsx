@@ -186,8 +186,15 @@ type Venta = {
 };
 const fotosDe = (v: Venta) => (v.comprobantes?.length ? v.comprobantes : v.comprobante_url ? [{ url: v.comprobante_url, es_pdf: v.comprobante_es_pdf }] : []);
 
-/** Quién compró ese día, con su comprobante al lado (tocá la miniatura para verlo grande). */
+/** Quién compró ese día (o en un rango), con su comprobante al lado; con atajos, desde/hasta y búsqueda. */
 function VentasDelDia({ fecha }: { fecha: string }) {
+  const hoyPY = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Asuncion" });
+  const masDias = (f: string, n: number) => new Date(Date.parse(`${f}T12:00:00-03:00`) + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Asuncion" });
+  const [desde, setDesde] = useState(fecha);
+  const [hasta, setHasta] = useState(fecha);
+  const [buscar, setBuscar] = useState("");
+  // Tocar un día en la tabla de arriba elige ese día.
+  useEffect(() => { setDesde(fecha); setHasta(fecha); }, [fecha]);
   const [ventas, setVentas] = useState<Venta[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [grande, setGrande] = useState<Venta | null>(null);
@@ -195,27 +202,54 @@ function VentasDelDia({ fecha }: { fecha: string }) {
     let vivo = true;
     setVentas(null);
     setError(null);
-    apiFetch<{ ventas: Venta[] }>(`/api/pedidos-mostrador/whatsapp/resumen?ventas=${fecha}`)
+    apiFetch<{ ventas: Venta[] }>(`/api/pedidos-mostrador/whatsapp/resumen?ventas=${desde}&hasta=${hasta < desde ? desde : hasta}`)
       .then((r) => vivo && setVentas(r.ventas))
       .catch((e) => vivo && (setError((e as Error).message), setVentas([])));
     return () => { vivo = false; };
-  }, [fecha]);
+  }, [desde, hasta]);
+  const h = hoyPY();
+  const ATAJOS = [
+    { t: "Hoy", d: h, a: h },
+    { t: "Ayer", d: masDias(h, -1), a: masDias(h, -1) },
+    { t: "Últimos 7 días", d: masDias(h, -6), a: h },
+    { t: "Este mes", d: `${h.slice(0, 8)}01`, a: h },
+  ];
+  const varios = desde !== hasta;
+  const q = buscar.trim().toLowerCase().replace(/\s+/g, "");
+  const visibles = (ventas ?? []).filter((v) => !q || `${v.cliente}${v.telefono}${v.etiqueta}`.toLowerCase().replace(/\s+/g, "").includes(q));
+  const fechaCorta = (iso: string) => new Date(iso).toLocaleDateString("es-PY", { timeZone: "America/Asuncion", day: "2-digit", month: "2-digit" });
   const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-PY", { timeZone: "America/Asuncion", hour: "2-digit", minute: "2-digit", hour12: false });
-  const total = (ventas ?? []).reduce((a, v) => a + v.total, 0);
+  const total = visibles.reduce((a, v) => a + v.total, 0);
   return (
     <div className="space-y-2 rounded-xl border border-slate-200 p-3">
       <div className="flex items-baseline justify-between gap-2">
-        <p className="text-sm font-bold capitalize text-slate-900">Ventas del {etiquetaDia(fecha, true)}</p>
-        {ventas?.length ? <p className="text-xs text-slate-500">{ventas.length} {ventas.length === 1 ? "venta" : "ventas"} · {gs(total)}</p> : null}
+        <p className="text-sm font-bold text-slate-900">Ventas {varios ? `del ${etiquetaDia(desde)} al ${etiquetaDia(hasta)}` : <span className="capitalize">del {etiquetaDia(desde, true)}</span>}</p>
+        {visibles.length ? <p className="text-xs text-slate-500">{visibles.length} {visibles.length === 1 ? "venta" : "ventas"} · {gs(total)}</p> : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {ATAJOS.map((x) => (
+          <button key={x.t} type="button" onClick={() => { setDesde(x.d); setHasta(x.a); }}
+            className={`rounded-full border px-3 py-1 text-xs font-semibold ${desde === x.d && hasta === x.a ? "border-[var(--brand)] bg-[var(--brand)] text-white" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}>
+            {x.t}
+          </button>
+        ))}
+        <label className="flex items-center gap-1 text-xs text-slate-500">Desde
+          <input type="date" value={desde} max={h} onChange={(e) => e.target.value && setDesde(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-700" />
+        </label>
+        <label className="flex items-center gap-1 text-xs text-slate-500">Hasta
+          <input type="date" value={hasta} max={h} min={desde} onChange={(e) => e.target.value && setHasta(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-700" />
+        </label>
+        <input type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar nombre, teléfono o pedido"
+          className="min-w-[12rem] flex-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs text-slate-700" />
       </div>
       {error ? <p className="text-sm text-rose-700">{error}</p> : null}
       {!ventas ? (
         <p className="flex items-center gap-2 py-4 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Cargando…</p>
-      ) : !ventas.length ? (
-        <p className="py-3 text-sm text-slate-500">Ese día no hubo ventas pagadas.</p>
+      ) : !visibles.length ? (
+        <p className="py-3 text-sm text-slate-500">{q ? "Ninguna venta coincide con la búsqueda." : varios ? "En esas fechas no hubo ventas pagadas." : "Ese día no hubo ventas pagadas."}</p>
       ) : (
         <ul className="divide-y divide-slate-100">
-          {ventas.map((v) => (
+          {visibles.map((v) => (
             <li key={v.pedido_id} className="flex items-center gap-3 py-2">
               {fotosDe(v).length ? (
                 <button type="button" onClick={() => setGrande(v)} title={fotosDe(v).length > 1 ? `Ver los ${fotosDe(v).length} comprobantes` : "Ver comprobante"} className="relative flex shrink-0 gap-1">
@@ -236,7 +270,7 @@ function VentasDelDia({ fecha }: { fecha: string }) {
               )}
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-slate-900">{v.cliente} <span className="font-normal text-slate-400">· {v.etiqueta}</span></p>
-                <p className="truncate text-xs text-slate-500">{v.telefono ? `${v.telefono} · ` : ""}{v.entrega} · pagó {hora(v.pagado_at)}{v.aprobado_a_mano ? " · aprobado a mano" : ""}</p>
+                <p className="truncate text-xs text-slate-500">{v.telefono ? `${v.telefono} · ` : ""}{v.entrega} · pagó {varios ? `${fechaCorta(v.pagado_at)} ` : ""}{hora(v.pagado_at)}{v.aprobado_a_mano ? " · aprobado a mano" : ""}</p>
               </div>
               <span className="shrink-0 text-sm font-bold tabular-nums text-slate-900">{gs(v.total)}</span>
             </li>
