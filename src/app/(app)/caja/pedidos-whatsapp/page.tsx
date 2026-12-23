@@ -239,6 +239,8 @@ function columnaDe(p: PedidoMostrador): ColumnaId | null {
   }
   // No se pudo entregar: vuelve a Por preparar para salir en otra ruta.
   if (e?.estado === "no_entregado" && p.estado === "en_caja") return "preparar";
+  // Con delivery y sin ruta viva (ej. después de anular una ruta): tiene que volver a salir.
+  if (p.estado === "en_caja" && p.whatsapp?.entrega === "envio") return "preparar";
   if (p.estado === "en_caja" || p.estado === "cobrado") return "caja";
   return null;
 }
@@ -503,7 +505,8 @@ export default function PedidosWhatsappPage() {
           {/* Celular: columnas apiladas (se arrastra manteniendo apretada la tarjeta). Escritorio: tablero de costado. */}
           <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setArrastrando(null)}>
             <div className="flex flex-col gap-4 lg:flex-row lg:items-stretch lg:overflow-x-auto lg:pb-3">
-              {COLUMNAS.map((c) => {
+              {COLUMNAS.filter((c) => c.id !== "caja" || porColumna("caja").length > 0).map((c) => {
+                // Caja (retiros en el local) solo aparece si hay alguno: en tiendas sin retiro no ocupa lugar.
                 const items = porColumna(c.id);
                 return (
                   <Columna key={c.id} c={c} cantidad={items.length} arrastrando={!!arrastrando} permitido={permitido(c.id)}>
