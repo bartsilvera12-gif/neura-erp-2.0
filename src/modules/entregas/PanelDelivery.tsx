@@ -13,8 +13,13 @@ type Parada = {
   id: string; secuencia: number; estado: "asignado" | "en_camino" | "entregado" | "no_entregado"; motivo: string | null; llego_at: string | null; etiqueta: string;
   cliente: string; telefono: string | null; direccion: string | null; ubicacion: [number, number] | null; nota: string | null;
   items: { cantidad: number; nombre: string }[]; cobrar: number; envio: { gratis: boolean; monto: number | null } | null; paga_total: boolean;
+  /** Km en línea recta desde la parada anterior (o desde el punto de partida). */
+  km?: number | null;
 };
-type Ruta = { token: string; numero: number; repartidor: string; estado: string; tienda: string; creado_at: string; paradas: Parada[] };
+type Ruta = {
+  token: string; numero: number; repartidor: string; estado: string; tienda: string; creado_at: string; paradas: Parada[];
+  partida?: { nombre: string; ubicacion: [number, number] } | null;
+};
 type Pagina = { nombre: string; tienda: string; rutas: Ruta[] };
 export type FuenteDelivery = { tipo: "ruta" | "repartidor"; token: string };
 const urlDe = (f: FuenteDelivery) => `/api/publico/${f.tipo}/${f.token}`;
@@ -147,8 +152,11 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
   const aCobrar = pendientes.reduce((a, p) => a + p.cobrar, 0);
   // Google Maps con todas las paradas que faltan (máx. 10 puntos por link).
   const conMapa = pendientes.filter((p) => p.ubicacion);
+  // Punto de partida de la ruta (receta 203): sale de ahí mientras no arrancó ninguna entrega.
+  const partida = activas.find((r) => r.partida)?.partida ?? null;
+  const desdePartida = partida && !paradasActivas.some((p) => p.estado !== "asignado");
   const recorrido = conMapa.length
-    ? `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${conMapa[conMapa.length - 1].ubicacion!.join(",")}${conMapa.length > 1 ? `&waypoints=${conMapa.slice(0, -1).slice(0, 9).map((p) => p.ubicacion!.join(",")).join("|")}` : ""}`
+    ? `https://www.google.com/maps/dir/?api=1&travelmode=driving${desdePartida ? `&origin=${partida!.ubicacion.join(",")}` : ""}&destination=${conMapa[conMapa.length - 1].ubicacion!.join(",")}${conMapa.length > 1 ? `&waypoints=${conMapa.slice(0, -1).slice(0, 9).map((p) => p.ubicacion!.join(",")).join("|")}` : ""}`
     : null;
   const terminadas = pag.rutas.filter((r) => r.estado !== "activa");
 
@@ -205,6 +213,11 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
                 <a href={recorrido} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-bold text-[var(--brand)]"><Navigation className="h-3.5 w-3.5" /> Recorrido completo</a>
               ) : null}
             </div>
+            {desdePartida ? (
+              <p className="flex items-center gap-1.5 px-1 text-xs text-slate-500">
+                <MapPin className="h-3.5 w-3.5 text-[var(--brand)]" /> Salís de <b className="text-slate-700">{partida!.nombre}</b> · ordenado de la más cercana a la más lejana
+              </p>
+            ) : null}
             <TarjetaParada key={proxima.id} rutaToken={rutaDe(proxima.id)} p={proxima} activa destacada onCambio={cargar} alSalir={gps.iniciar} />
           </section>
         ) : null}
@@ -306,7 +319,10 @@ function TarjetaParada({ rutaToken, p, activa, destacada = false, onCambio, alSa
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[17px] font-extrabold tracking-tight text-slate-900">{p.cliente}</span>
-          <span className="block truncate text-xs text-slate-500">{p.etiqueta}{p.direccion ? ` · ${p.direccion}` : ""}</span>
+          <span className="block truncate text-xs text-slate-500">
+            {p.km != null ? <b className="font-semibold text-slate-700">a {p.km.toLocaleString("es-PY", { maximumFractionDigits: 1 })} km · </b> : null}
+            {p.etiqueta}{p.direccion ? ` · ${p.direccion}` : ""}
+          </span>
         </span>
         <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums ${p.cobrar ? "bg-amber-100 text-amber-900" : "bg-emerald-50 text-emerald-700"}`}>
           {p.cobrar ? gs(p.cobrar) : "Pagado"}

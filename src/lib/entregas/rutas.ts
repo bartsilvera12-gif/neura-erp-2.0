@@ -93,25 +93,37 @@ function km(a: [number, number], b: [number, number]): number {
 }
 
 /**
- * Orden de las paradas: por cercanía (vecino más cercano + 2-opt), arrancando por la punta del
- * recorrido para no ir y volver. Las que no tienen ubicación van al final, en el orden que llegaron.
+ * Orden de las paradas por cercanía (vecino más cercano + 2-opt, camino abierto).
+ *   · Con `inicio` (punto de partida: el local, el depósito…): arranca por la parada más cercana a ese
+ *     punto y sigue por la más cercana a la anterior; el punto de partida queda fijo al principio.
+ *   · Sin inicio: arranca por la parada más alejada del centro del grupo (de una punta a la otra).
+ * Las que no tienen ubicación van al final, en el orden que llegaron.
  */
-export function ordenarPorCercania<T extends { ubicacion: string | null }>(paradas: T[]): T[] {
+export function ordenarPorCercania<T extends { ubicacion: string | null }>(paradas: T[], inicio?: [number, number] | null): T[] {
   const con = paradas.map((p) => ({ p, c: coordenadas(p.ubicacion) })).filter((x): x is { p: T; c: [number, number] } => !!x.c);
   const sin = paradas.filter((p) => !coordenadas(p.ubicacion));
-  if (con.length < 3) return [...con.map((x) => x.p), ...sin];
-  // Arranca por la parada más alejada del centro del grupo: así el recorrido va de una punta a la otra.
-  const centro: [number, number] = [con.reduce((a, x) => a + x.c[0], 0) / con.length, con.reduce((a, x) => a + x.c[1], 0) / con.length];
-  let actual = con.reduce((m, x) => (km(x.c, centro) > km(m.c, centro) ? x : m));
-  const resto = con.filter((x) => x !== actual);
-  const orden = [actual];
+  if (!con.length) return sin;
+  type Nodo = { p: T | null; c: [number, number] };
+  const resto: Nodo[] = [...con];
+  let actual: Nodo;
+  const orden: Nodo[] = [];
+  if (inicio) {
+    actual = { p: null, c: inicio };
+    orden.push(actual);
+  } else {
+    if (con.length < 3) return [...con.map((x) => x.p), ...sin];
+    const centro: [number, number] = [con.reduce((a, x) => a + x.c[0], 0) / con.length, con.reduce((a, x) => a + x.c[1], 0) / con.length];
+    actual = resto.reduce((m, x) => (km(x.c, centro) > km(m.c, centro) ? x : m));
+    resto.splice(resto.indexOf(actual), 1);
+    orden.push(actual);
+  }
   while (resto.length) {
     let i = 0;
     for (let j = 1; j < resto.length; j++) if (km(actual.c, resto[j].c) < km(actual.c, resto[i].c)) i = j;
     actual = resto.splice(i, 1)[0];
     orden.push(actual);
   }
-  // 2-opt: da vuelta tramos mientras acorte el recorrido (camino abierto).
+  // 2-opt: da vuelta tramos mientras acorte el recorrido (el primer nodo no se mueve).
   let mejoro = true;
   for (let vuelta = 0; mejoro && vuelta < 50; vuelta++) {
     mejoro = false;
@@ -126,7 +138,34 @@ export function ordenarPorCercania<T extends { ubicacion: string | null }>(parad
       }
     }
   }
-  return [...orden.map((x) => x.p), ...sin];
+  return [...orden.filter((x) => x.p).map((x) => x.p as T), ...sin];
+}
+
+// ── Puntos de partida (receta 203) ───────────────────────────────────────────
+export type Partida = { id: string; nombre: string; lat: number; lng: number; predeterminada: boolean };
+
+/** Los puntos de partida guardados (la predeterminada primero). Sin la receta 203: []. */
+export async function listarPartidas(empresaId: string): Promise<Partida[]> {
+  const { data, error } = await db().from("entregas_partidas").select("id, nombre, lat, lng, predeterminada").eq("empresa_id", empresaId)
+    .order("predeterminada", { ascending: false }).order("nombre");
+  return error ? [] : ((data ?? []) as Partida[]);
+}
+
+export async function guardarPartida(empresaId: string, p: { nombre: string; lat: number; lng: number; predeterminada: boolean }): Promise<Partida | string> {
+  if (p.predeterminada) await db().from("entregas_partidas").update({ predeterminada: false }).eq("empresa_id", empresaId);
+  const { data, error } = await db().from("entregas_partidas")
+    .insert({ empresa_id: empresaId, nombre: p.nombre.trim().slice(0, 60), lat: p.lat, lng: p.lng, predeterminada: p.predeterminada })
+    .select("id, nombre, lat, lng, predeterminada").single();
+  if (error) {
+    if (/entregas_partidas/.test(error.message) && /exist|schema cache/i.test(error.message)) return "Falta aplicar la receta 203 (puntos de partida)";
+    if (/duplicate|unique/i.test(error.message)) return "Ya hay un punto con ese nombre";
+    return "No se pudo guardar el punto";
+  }
+  return data as Partida;
+}
+
+export async function borrarPartida(empresaId: string, id: string): Promise<void> {
+  await db().from("entregas_partidas").delete().eq("empresa_id", empresaId).eq("id", id);
 }
 
 /** ¿El pedido puede salir a reparto? (con envío, pago listo y no anulado). */
@@ -254,7 +293,11 @@ async function resolverRepartidor(empresaId: string, input: { repartidor_id?: st
 export async function crearRuta(
   empresaId: string,
   quien: { id: string; nombre: string | null },
-  input: { pedidos: string[]; repartidor_id?: string | null; repartidor?: string; telefono?: string | null; ordenar: boolean },
+  input: {
+    pedidos: string[]; repartidor_id?: string | null; repartidor?: string; telefono?: string | null; ordenar: boolean;
+    /** Desde dónde sale el delivery (receta 203): las paradas se ordenan desde ahí. */
+    partida?: { nombre: string; lat: number; lng: number } | null;
+  },
   aCaja: (pedidoId: string) => Promise<string | null>,
 ): Promise<{ ok: true; ruta: RutaResumen } | { ok: false; mensaje: string }> {
   const ids = [...new Set(input.pedidos)];
@@ -284,16 +327,21 @@ export async function crearRuta(
     const fallo = await aCaja(p.id);
     if (fallo) return { ok: false, mensaje: fallo };
   }
-  const orden = input.ordenar ? ordenarPorCercania(pedidos) : pedidos;
+  const inicio: [number, number] | null = input.partida ? [input.partida.lat, input.partida.lng] : null;
+  const orden = input.ordenar ? ordenarPorCercania(pedidos, inicio) : pedidos;
 
   const { data: ult } = await db().from("entregas_rutas").select("numero").eq("empresa_id", empresaId).order("numero", { ascending: false }).limit(1);
   let numero = (((ult ?? []) as { numero: number }[])[0]?.numero ?? 0) + 1;
   let ruta: { id: string } | null = null;
   for (let intento = 0; intento < 3 && !ruta; intento++, numero++) {
-    const r = await db().from("entregas_rutas").insert({
+    const fila = {
       empresa_id: empresaId, numero, repartidor: rep.nombre, repartidor_telefono: rep.telefono, repartidor_id: rep.id,
       token: token(), creado_por: quien.id, creado_por_nombre: quien.nombre,
-    }).select("id").single();
+    };
+    const conPartida = input.partida ? { ...fila, partida_nombre: input.partida.nombre.slice(0, 60), partida_lat: input.partida.lat, partida_lng: input.partida.lng } : fila;
+    let r = await db().from("entregas_rutas").insert(conPartida).select("id").single();
+    // Sin la receta 203 no están las columnas del punto de partida: se guarda la ruta sin él (el orden ya se hizo).
+    if (r.error && input.partida && /partida_/.test(r.error.message)) r = await db().from("entregas_rutas").insert(fila).select("id").single();
     if (!r.error) ruta = r.data as { id: string };
     else if (!/duplicate|unique/i.test(r.error.message)) return { ok: false, mensaje: "No se pudo crear la ruta" };
   }
@@ -326,8 +374,14 @@ export type ParadaPublica = {
   id: string; secuencia: number; estado: EstadoParada; motivo: string | null; llego_at: string | null; etiqueta: string; cliente: string; telefono: string | null;
   direccion: string | null; ubicacion: [number, number] | null; nota: string | null; items: { cantidad: number; nombre: string }[];
   cobrar: number; envio: { gratis: boolean; monto: number | null } | null; paga_total: boolean;
+  /** Km en línea recta desde la parada anterior (o desde el punto de partida, la primera). */
+  km: number | null;
 };
-export type RutaPublica = { token: string; numero: number; repartidor: string; estado: string; tienda: string; creado_at: string; paradas: ParadaPublica[] };
+export type RutaPublica = {
+  token: string; numero: number; repartidor: string; estado: string; tienda: string; creado_at: string; paradas: ParadaPublica[];
+  /** Desde dónde sale (receta 203). */
+  partida: { nombre: string; ubicacion: [number, number] } | null;
+};
 
 async function nombreTienda(empresaId: string): Promise<string> {
   const { data } = await db().from("bot_vendedor_config").select("tienda").eq("empresa_id", empresaId).maybeSingle();
@@ -339,9 +393,16 @@ async function nombreTienda(empresaId: string): Promise<string> {
 
 export async function rutaPorToken(tk: string): Promise<(RutaPublica & { id: string; empresa_id: string; repartidor_id: string | null }) | null> {
   if (!TOKEN_ENTREGA_RE.test(tk)) return null;
-  const { data } = await db().from("entregas_rutas").select("id, empresa_id, token, numero, repartidor, repartidor_id, estado, creado_at").eq("token", tk).maybeSingle();
-  const ruta = data as { id: string; empresa_id: string; token: string; numero: number; repartidor: string; repartidor_id: string | null; estado: string; creado_at: string } | null;
-  if (!ruta || ruta.estado === "anulada") return null;
+  const COLS_RUTA = "id, empresa_id, token, numero, repartidor, repartidor_id, estado, creado_at";
+  let { data, error } = await db().from("entregas_rutas").select(`${COLS_RUTA}, partida_nombre, partida_lat, partida_lng`).eq("token", tk).maybeSingle();
+  if (error) ({ data, error } = await db().from("entregas_rutas").select(COLS_RUTA).eq("token", tk).maybeSingle());  // sin la receta 203
+  const fila = data as {
+    id: string; empresa_id: string; token: string; numero: number; repartidor: string; repartidor_id: string | null; estado: string; creado_at: string;
+    partida_nombre?: string | null; partida_lat?: number | null; partida_lng?: number | null;
+  } | null;
+  if (!fila || fila.estado === "anulada") return null;
+  const { partida_nombre, partida_lat, partida_lng, ...ruta } = fila;
+  const partida = partida_lat != null && partida_lng != null ? { nombre: partida_nombre || "Punto de partida", ubicacion: [partida_lat, partida_lng] as [number, number] } : null;
   const { data: ps } = await db()
     .from("entregas_paradas")
     .select(`id, secuencia, estado, motivo, llego_at, pedido:pedidos_mostrador!pedido_id(${COLS_PEDIDO}, items:pedido_mostrador_items(cantidad, producto_nombre, orden))`)
@@ -359,10 +420,17 @@ export async function rutaPorToken(tk: string): Promise<(RutaPublica & { id: str
       cliente: ped.cliente_nombre ?? "Sin nombre", telefono: ped.contacto_telefono, direccion: direccionLegible(ped.direccion),
       ubicacion: coordenadas(ped.ubicacion), nota: ped.nota,
       items: [...(ped.items ?? [])].sort((a, b) => a.orden - b.orden).map((i) => ({ cantidad: Number(i.cantidad), nombre: i.producto_nombre })),
-      cobrar: saldo + (envio?.monto ?? 0), envio, paga_total: pagaTotal,
+      cobrar: saldo + (envio?.monto ?? 0), envio, paga_total: pagaTotal, km: null,
     };
   });
-  return { ...ruta, tienda: await nombreTienda(ruta.empresa_id), paradas };
+  // Distancia de cada parada desde la anterior con mapa (la primera, desde el punto de partida).
+  let previo: [number, number] | null = partida?.ubicacion ?? null;
+  for (const p of paradas) {
+    if (!p.ubicacion) continue;
+    if (previo) p.km = Math.round(km(previo, p.ubicacion) * 10) / 10;
+    previo = p.ubicacion;
+  }
+  return { ...ruta, tienda: await nombreTienda(ruta.empresa_id), paradas, partida };
 }
 
 /**

@@ -6,13 +6,13 @@
  *   HojasDeRuta → las rutas de hoy y ayer, con su avance, "Ver" y "Anular".
  *   Deliverys   → alta de deliverys y el link fijo de cada uno (se manda una sola vez).
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Bike, CheckCircle2, Copy, ExternalLink, Loader2, MapPin, MessageCircle, Pencil, Plus, RefreshCw, Route, TriangleAlert, Users, X } from "lucide-react";
 import { CapaModal, ALTO_MAX_MODAL } from "@/components/CapaModal";
 import { apiFetch } from "@/lib/api/client-fetch";
 import { fechaHora } from "@/lib/fecha/paraguay";
 import { BOTON, BOTON_PRIMARIO } from "@/modules/rrhh/ui";
-import type { HojaDeRuta, PedidoMostrador, Repartidor } from "@/modules/pedidos-mostrador/tipos";
+import type { HojaDeRuta, Partida, PedidoMostrador, Repartidor } from "@/modules/pedidos-mostrador/tipos";
 
 const INPUT = "min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm focus:border-[var(--brand)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-100)]";
 const ICONO = "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900";
@@ -61,6 +61,19 @@ export function ArmarRuta({ pedidos, elegidos, repartidores, onClose, onListo }:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [creada, setCreada] = useState<HojaDeRuta | null>(null);
+  // Punto de partida (receta 203): un punto guardado, o "" = sin punto (de una punta a la otra).
+  const [partidas, setPartidas] = useState<Partida[] | null>(null);
+  const [partidaId, setPartidaId] = useState<string>("");
+  const [nuevoPunto, setNuevoPunto] = useState(false);
+  useEffect(() => {
+    apiFetch<{ partidas: Partida[] }>("/api/pedidos-mostrador/whatsapp/partidas")
+      .then((r) => {
+        setPartidas(r.partidas);
+        setPartidaId(r.partidas[0]?.id ?? "");
+      })
+      .catch(() => setPartidas([]));
+  }, []);
+  const partida = partidas?.find((x) => x.id === partidaId) ?? null;
 
   function alternar(id: string) {
     setMarcados((m) => { const n = new Set(m); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -75,6 +88,7 @@ export function ArmarRuta({ pedidos, elegidos, repartidores, onClose, onListo }:
           pedidos: pedidos.filter((p) => marcados.has(p.id)).map((p) => p.id),
           ...(nuevo ? { repartidor: nombre, telefono: telefono || null } : { repartidor_id: repId }),
           ordenar,
+          partida: partida ? { nombre: partida.nombre, lat: partida.lat, lng: partida.lng } : null,
         }),
       });
       setCreada(r.ruta);
@@ -160,6 +174,40 @@ export function ArmarRuta({ pedidos, elegidos, repartidores, onClose, onListo }:
                 </div>
               ) : null}
             </div>
+            <div className="space-y-2">
+              <p className="text-sm font-semibold text-slate-700">¿Desde dónde sale?</p>
+              <div className="flex flex-wrap gap-2">
+                {(partidas ?? []).map((x) => (
+                  <button key={x.id} type="button" onClick={() => { setPartidaId(x.id); setNuevoPunto(false); }}
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold ring-1 transition ${!nuevoPunto && partidaId === x.id ? "bg-[var(--brand)] text-white ring-[var(--brand)]" : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-50"}`}>
+                    <MapPin className="h-4 w-4" /> {x.nombre}
+                  </button>
+                ))}
+                <button type="button" onClick={() => { setPartidaId(""); setNuevoPunto(false); }}
+                  className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold ring-1 ${!nuevoPunto && !partidaId ? "bg-slate-700 text-white ring-slate-700" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`}>
+                  Sin punto fijo
+                </button>
+                <button type="button" onClick={() => setNuevoPunto(true)}
+                  className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold ring-1 ${nuevoPunto ? "bg-slate-900 text-white ring-slate-900" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`}>
+                  <Plus className="h-4 w-4" /> Nuevo punto
+                </button>
+              </div>
+              {nuevoPunto ? (
+                <NuevoPunto
+                  onListo={(x) => {
+                    setPartidas((l) => [...(l ?? []).map((y) => (x.predeterminada ? { ...y, predeterminada: false } : y)), x]);
+                    setPartidaId(x.id);
+                    setNuevoPunto(false);
+                  }}
+                />
+              ) : (
+                <p className="text-xs text-slate-500">
+                  {partida
+                    ? <>Las paradas se ordenan desde <b>{partida.nombre}</b>: primero la más cercana, después la más cercana a esa, y así hasta la más lejana.</>
+                    : "Sin punto fijo: la ruta arranca por la parada de una punta y termina en la otra."}
+                </p>
+              )}
+            </div>
             <label className="flex items-center gap-2 text-sm text-slate-700">
               <input type="checkbox" className="h-4 w-4 accent-[var(--brand)]" checked={ordenar} onChange={(e) => setOrdenar(e.target.checked)} />
               Ordenar las paradas por cercanía
@@ -175,6 +223,55 @@ export function ArmarRuta({ pedidos, elegidos, repartidores, onClose, onListo }:
         )}
       </div>
     </CapaModal>
+  );
+}
+
+/** Guardar un punto de partida: nombre + link de Google Maps o coordenadas (o la ubicación de este equipo). */
+function NuevoPunto({ onListo }: { onListo: (p: Partida) => void }) {
+  const [nombre, setNombre] = useState("");
+  const [ubicacion, setUbicacion] = useState("");
+  const [predeterminada, setPredeterminada] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  function miUbicacion() {
+    if (!navigator.geolocation) return setError("Este navegador no da la ubicación");
+    setError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => setUbicacion(`${pos.coords.latitude.toFixed(6)},${pos.coords.longitude.toFixed(6)}`),
+      () => setError("No se pudo leer la ubicación de este equipo"),
+      { enableHighAccuracy: true, timeout: 15_000 },
+    );
+  }
+  async function guardar() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await apiFetch<{ partida: Partida }>("/api/pedidos-mostrador/whatsapp/partidas", { method: "POST", body: JSON.stringify({ nombre, ubicacion, predeterminada }) });
+      onListo(r.partida);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+      <input className={INPUT} value={nombre} maxLength={60} placeholder="Nombre (ej. Local, Depósito)" onChange={(e) => setNombre(e.target.value)} />
+      <div className="flex gap-2">
+        <input className={`${INPUT} min-w-0 flex-1`} value={ubicacion} placeholder="Link de Google Maps o coordenadas" onChange={(e) => setUbicacion(e.target.value)} />
+        <button type="button" className={BOTON} onClick={miUbicacion} title="Usar la ubicación de este equipo"><MapPin className="h-4 w-4" /> Acá</button>
+      </div>
+      <label className="flex items-center gap-2 text-xs text-slate-600">
+        <input type="checkbox" className="h-4 w-4 accent-[var(--brand)]" checked={predeterminada} onChange={(e) => setPredeterminada(e.target.checked)} />
+        Usarlo siempre por defecto
+      </label>
+      {error ? <p className="text-xs text-rose-700">{error}</p> : null}
+      <div className="flex justify-end">
+        <button type="button" className={BOTON_PRIMARIO} onClick={() => void guardar()} disabled={busy || !nombre.trim() || ubicacion.trim().length < 3}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Guardar punto
+        </button>
+      </div>
+    </div>
   );
 }
 
