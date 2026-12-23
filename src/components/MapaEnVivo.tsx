@@ -78,7 +78,8 @@ export function MapaEnVivo({ puntos, alto = 300, color = "#2563eb", recorrido = 
     const rueda = (e: WheelEvent) => {
       e.preventDefault();
       const r = el.getBoundingClientRect();
-      const paso = Math.max(-0.6, Math.min(0.6, -e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.002)));
+      // Rueda del mouse: ~1 nivel por muesca; trackpad: proporcional al gesto, más fino.
+      const paso = Math.max(-1, Math.min(1, -e.deltaY * (e.deltaMode === 1 ? 0.33 : 0.01)));
       zoomEn(paso, e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2);
     };
     el.addEventListener("wheel", rueda, { passive: false });
@@ -237,8 +238,8 @@ export function MapaEnVivo({ puntos, alto = 300, color = "#2563eb", recorrido = 
       ))}
       {/* Zoom y recentrar. */}
       <div className="absolute right-2 top-2 flex flex-col gap-1.5">
-        <button type="button" className={BOTON} onClick={() => zoomEn(0.75)} aria-label="Acercar" title="Acercar">+</button>
-        <button type="button" className={BOTON} onClick={() => zoomEn(-0.75)} aria-label="Alejar" title="Alejar">−</button>
+        <button type="button" className={BOTON} onClick={() => zoomEn(1)} aria-label="Acercar" title="Acercar">+</button>
+        <button type="button" className={BOTON} onClick={() => zoomEn(-1)} aria-label="Alejar" title="Alejar">−</button>
         {vista ? <button type="button" className={`${BOTON} text-base`} onClick={() => setVista(null)} aria-label="Ver todo" title="Ver todo">⤢</button> : null}
       </div>
       {deliverys.length && (deliverys.length > 1 || paradas.length || casa) ? (

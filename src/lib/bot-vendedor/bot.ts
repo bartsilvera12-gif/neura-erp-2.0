@@ -437,16 +437,20 @@ async function pedidosDelChat(convId: string): Promise<PedidoChat[]> {
   if (filas.length) {
     const { data: ps } = await db()
       .from("entregas_paradas")
-      .select("pedido_id, estado, motivo, ruta:entregas_rutas!ruta_id(repartidor, estado)")
+      .select("pedido_id, estado, motivo, ruta:entregas_rutas!ruta_id(repartidor, repartidor_telefono, estado)")
       .in("pedido_id", filas.map((x) => x.id))
       .order("creado_at", { ascending: true });
-    for (const x of (ps ?? []) as unknown as { pedido_id: string; estado: string; motivo: string | null; ruta: { repartidor: string; estado: string } | null }[]) {
+    for (const x of (ps ?? []) as unknown as { pedido_id: string; estado: string; motivo: string | null; ruta: { repartidor: string; repartidor_telefono: string | null; estado: string } | null }[]) {
       if (x.ruta?.estado === "anulada") continue;
-      reparto.set(x.pedido_id,
+      // Si el cliente pide hablar con el delivery, el bot le pasa su número (solo mientras lo lleva).
+      const tel = (x.ruta?.repartidor_telefono ?? "").replace(/\D/g, "").replace(/^595/, "0");
+      const contacto = tel && (x.estado === "asignado" || x.estado === "en_camino")
+        ? ` (si el cliente pide hablar con el delivery, pasale el WhatsApp de ${x.ruta?.repartidor ?? "el delivery"}: ${tel.replace(/^(\d{4})(\d{3})(\d{3})$/, "$1 $2 $3")})` : "";
+      reparto.set(x.pedido_id, (
         x.estado === "asignado" ? `ya está en la hoja de ruta de ${x.ruta?.repartidor ?? "el delivery"}, todavía no salió hacia el cliente`
         : x.estado === "en_camino" ? `EN CAMINO: ${x.ruta?.repartidor ?? "el delivery"} ya va hacia el cliente`
         : x.estado === "entregado" ? "ENTREGADO por el delivery"
-        : `el delivery no lo pudo entregar (${x.motivo ?? "sin motivo"}); la tienda lo vuelve a mandar`);
+        : `el delivery no lo pudo entregar (${x.motivo ?? "sin motivo"}); la tienda lo vuelve a mandar`) + contacto);
     }
   }
   return filas.map((p, i) => {
