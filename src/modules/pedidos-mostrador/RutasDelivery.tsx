@@ -44,13 +44,19 @@ function BotonCopiar({ texto, chico = false }: { texto: string; chico?: boolean 
 }
 
 // ── Armar ruta ───────────────────────────────────────────────────────────────
-export function ArmarRuta({ pedidos, elegidos, repartidores, onClose, onListo }: {
+export function ArmarRuta({ pedidos, elegidos, repartidores, rutas = [], onClose, onListo }: {
   pedidos: PedidoMostrador[];
   elegidos: string[];
   repartidores: Repartidor[];
+  /** Hojas de ruta en curso: se puede sumar los pedidos a una sin anularla. */
+  rutas?: HojaDeRuta[];
   onClose: () => void;
   onListo: () => void;
 }) {
+  const enCurso = rutas.filter((r) => r.estado === "activa");
+  // "" = ruta nueva; si no, el id de la ruta en curso a la que se suman.
+  const [sumarA, setSumarA] = useState<string>("");
+  const [sumado, setSumado] = useState<HojaDeRuta | null>(null);
   const activos = repartidores.filter((r) => r.activo);
   const [marcados, setMarcados] = useState<Set<string>>(() => new Set(elegidos));
   const [repId, setRepId] = useState<string>(activos.length === 1 ? activos[0].id : "");
@@ -81,6 +87,21 @@ export function ArmarRuta({ pedidos, elegidos, repartidores, onClose, onListo }:
   async function crear() {
     setBusy(true);
     setError(null);
+    if (sumarA) {
+      try {
+        await apiFetch(`/api/pedidos-mostrador/whatsapp/rutas/${sumarA}`, {
+          method: "POST",
+          body: JSON.stringify({ accion: "agregar", pedidos: pedidos.filter((p) => marcados.has(p.id)).map((p) => p.id), ordenar }),
+        });
+        setSumado(enCurso.find((r) => r.id === sumarA) ?? null);
+        onListo();
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     try {
       const r = await apiFetch<{ ruta: HojaDeRuta }>("/api/pedidos-mostrador/whatsapp/rutas", {
         method: "POST",
@@ -100,17 +121,25 @@ export function ArmarRuta({ pedidos, elegidos, repartidores, onClose, onListo }:
     }
   }
   const delivery = creada ? repartidores.find((r) => r.id === creada.repartidor_id) ?? null : null;
-  const listo = marcados.size > 0 && (nuevo ? nombre.trim().length > 0 : !!repId);
+  const listo = marcados.size > 0 && (sumarA ? true : nuevo ? nombre.trim().length > 0 : !!repId);
 
   return (
     <CapaModal onClose={onClose}>
       <div className={`w-full max-w-lg ${ALTO_MAX_MODAL} space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl`} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3">
-          <p className="flex items-center gap-2 text-base font-bold text-slate-900"><Route className="h-5 w-5 text-[var(--brand)]" /> {creada ? `Ruta ${creada.numero} lista` : "Mandar a reparto"}</p>
+          <p className="flex items-center gap-2 text-base font-bold text-slate-900"><Route className="h-5 w-5 text-[var(--brand)]" /> {sumado ? `Sumado a la ruta ${sumado.numero}` : creada ? `Ruta ${creada.numero} lista` : "Mandar a reparto"}</p>
           <button type="button" onClick={onClose} className="rounded-full p-1 text-slate-400 hover:text-slate-700" aria-label="Cerrar"><X className="h-5 w-5" /></button>
         </div>
 
-        {creada ? (
+        {sumado ? (
+          <div className="space-y-3">
+            <p className="flex items-start gap-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>Listo: {marcados.size === 1 ? "el pedido se sumó" : `los ${marcados.size} pedidos se sumaron`} a la <b>ruta {sumado.numero}</b> de <b>{sumado.repartidor}</b>. Le aparece{marcados.size === 1 ? "" : "n"} solo{marcados.size === 1 ? "" : "s"} en su página.</span>
+            </p>
+            <div className="flex justify-end"><button type="button" className={BOTON_PRIMARIO} onClick={onClose}>Listo</button></div>
+          </div>
+        ) : creada ? (
           <div className="space-y-3">
             <p className="flex items-start gap-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
@@ -153,6 +182,26 @@ export function ArmarRuta({ pedidos, elegidos, repartidores, onClose, onListo }:
               </ul>
             ) : <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">No hay pedidos con envío listos para salir.</p>}
 
+            {enCurso.length ? (
+              <div className="space-y-2">
+                <p className="text-sm font-semibold text-slate-700">¿Ruta nueva o sumar a una en curso?</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setSumarA("")}
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold ring-1 ${!sumarA ? "bg-[var(--brand)] text-white ring-[var(--brand)]" : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-50"}`}>
+                    <Plus className="h-4 w-4" /> Ruta nueva
+                  </button>
+                  {enCurso.map((r) => (
+                    <button key={r.id} type="button" onClick={() => setSumarA(r.id)}
+                      className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold ring-1 ${sumarA === r.id ? "bg-[var(--brand)] text-white ring-[var(--brand)]" : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-50"}`}>
+                      <Route className="h-4 w-4" /> Sumar a ruta {r.numero} · {r.repartidor}
+                      <span className="text-xs font-normal opacity-75">({r.paradas.filter((p) => p.estado === "asignado" || p.estado === "en_camino").length} pend.)</span>
+                    </button>
+                  ))}
+                </div>
+                {sumarA ? <p className="text-xs text-slate-500">Se suma{marcados.size === 1 ? "" : "n"} a esa ruta sin anularla. Con &quot;ordenar por cercanía&quot;, lo que falta entregar se reordena desde la última entrega que salió.</p> : null}
+              </div>
+            ) : null}
+            {sumarA ? null : (<>
             <div className="space-y-2">
               <p className="text-sm font-semibold text-slate-700">¿Quién lo lleva?</p>
               <div className="flex flex-wrap gap-2">
@@ -208,6 +257,7 @@ export function ArmarRuta({ pedidos, elegidos, repartidores, onClose, onListo }:
                 </p>
               )}
             </div>
+            </>)}
             <label className="flex items-center gap-2 text-sm text-slate-700">
               <input type="checkbox" className="h-4 w-4 accent-[var(--brand)]" checked={ordenar} onChange={(e) => setOrdenar(e.target.checked)} />
               Ordenar las paradas por cercanía
@@ -216,7 +266,7 @@ export function ArmarRuta({ pedidos, elegidos, repartidores, onClose, onListo }:
             <div className="flex justify-end gap-2">
               <button type="button" className={BOTON} onClick={onClose} disabled={busy}>Cancelar</button>
               <button type="button" className={BOTON_PRIMARIO} onClick={() => void crear()} disabled={busy || !listo}>
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Route className="h-4 w-4" />} Armar ruta ({marcados.size})
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Route className="h-4 w-4" />} {sumarA ? `Sumar a la ruta (${marcados.size})` : `Armar ruta (${marcados.size})`}
               </button>
             </div>
           </>

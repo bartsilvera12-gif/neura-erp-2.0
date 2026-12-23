@@ -515,6 +515,7 @@ export default function PedidosWhatsappPage() {
               pedidos={paraReparto}
               elegidos={armarRuta}
               repartidores={lista.repartidores ?? []}
+              rutas={lista.rutas ?? []}
               onClose={() => setArmarRuta(null)}
               onListo={() => void cargar()}
             />

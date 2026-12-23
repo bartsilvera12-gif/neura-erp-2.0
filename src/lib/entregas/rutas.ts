@@ -292,6 +292,37 @@ async function resolverRepartidor(empresaId: string, input: { repartidor_id?: st
 }
 
 /**
+ * Los pedidos que van a salir en una ruta, validados (con envío, pago listo, no encomienda, no en otra
+ * ruta viva); los que estaban "por preparar" pasan a caja con `aCaja`. Devuelve un error legible o los pedidos.
+ */
+async function pedidosParaRuta(empresaId: string, ids: string[], aCaja: (pedidoId: string) => Promise<string | null>): Promise<FilaPedido[] | string> {
+  const { data, error } = await db().from("pedidos_mostrador").select(COLS_PEDIDO).eq("empresa_id", empresaId).eq("origen", "whatsapp").in("id", ids);
+  if (error) return "No se pudieron leer los pedidos";
+  const pedidos = ids.map((id) => ((data ?? []) as FilaPedido[]).find((p) => p.id === id)).filter((p): p is FilaPedido => !!p);
+  if (pedidos.length !== ids.length) return "Algún pedido ya no existe";
+  for (const p of pedidos) {
+    const no = motivoNoSale(p);
+    if (no) return no;
+  }
+  // Receta 201: una encomienda va por transportadora, no con el delivery (sin la receta, la consulta falla y sigue).
+  const { data: enc } = await db().from("pedidos_mostrador").select("numero").eq("empresa_id", empresaId).in("id", ids).not("encomienda", "is", null);
+  const encomienda = (enc ?? []) as { numero: number }[];
+  if (encomienda.length) return `${etiquetaPedido(encomienda[0].numero)} es encomienda por transportadora: no va con el delivery`;
+  const vivas = await entregasDePedidos(empresaId, ids);
+  for (const p of pedidos) {
+    const e = vivas.get(p.id);
+    if (e && e.estado !== "no_entregado") return `${etiquetaPedido(p.numero)} ya está en la ruta ${e.ruta_numero} (${e.repartidor})`;
+  }
+  // Lo que estaba por preparar pasa a caja (para cobrarlo/facturarlo como siempre).
+  for (const p of pedidos) {
+    if (p.estado !== "whatsapp") continue;
+    const fallo = await aCaja(p.id);
+    if (fallo) return fallo;
+  }
+  return pedidos;
+}
+
+/**
  * Arma una hoja de ruta con esos pedidos. `ordenar` = por cercanía; si no, en el orden recibido.
  * Los pedidos que todavía estaban "por preparar" la ruta los da por preparados (los manda a caja
  * con `aCaja`, que corre con la sesión de quien la arma).
@@ -310,29 +341,9 @@ export async function crearRuta(
   if (!ids.length) return { ok: false, mensaje: "Elegí al menos un pedido" };
   const rep = await resolverRepartidor(empresaId, input);
   if (typeof rep === "string") return { ok: false, mensaje: rep };
-  const { data, error } = await db().from("pedidos_mostrador").select(COLS_PEDIDO).eq("empresa_id", empresaId).eq("origen", "whatsapp").in("id", ids);
-  if (error) return { ok: false, mensaje: "No se pudieron leer los pedidos" };
-  const pedidos = ids.map((id) => ((data ?? []) as FilaPedido[]).find((p) => p.id === id)).filter((p): p is FilaPedido => !!p);
-  if (pedidos.length !== ids.length) return { ok: false, mensaje: "Algún pedido ya no existe" };
-  for (const p of pedidos) {
-    const no = motivoNoSale(p);
-    if (no) return { ok: false, mensaje: no };
-  }
-  // Receta 201: una encomienda va por transportadora, no con el delivery (sin la receta, la consulta falla y sigue).
-  const { data: enc } = await db().from("pedidos_mostrador").select("numero").eq("empresa_id", empresaId).in("id", ids).not("encomienda", "is", null);
-  const encomienda = (enc ?? []) as { numero: number }[];
-  if (encomienda.length) return { ok: false, mensaje: `${etiquetaPedido(encomienda[0].numero)} es encomienda por transportadora: no va con el delivery` };
-  const vivas = await entregasDePedidos(empresaId, ids);
-  for (const p of pedidos) {
-    const e = vivas.get(p.id);
-    if (e && e.estado !== "no_entregado") return { ok: false, mensaje: `${etiquetaPedido(p.numero)} ya está en la ruta ${e.ruta_numero} (${e.repartidor})` };
-  }
-  // Lo que estaba por preparar pasa a caja (para cobrarlo/facturarlo como siempre).
-  for (const p of pedidos) {
-    if (p.estado !== "whatsapp") continue;
-    const fallo = await aCaja(p.id);
-    if (fallo) return { ok: false, mensaje: fallo };
-  }
+  const listos = await pedidosParaRuta(empresaId, ids, aCaja);
+  if (typeof listos === "string") return { ok: false, mensaje: listos };
+  const pedidos = listos;
   const inicio: [number, number] | null = input.partida ? [input.partida.lat, input.partida.lng] : null;
   const orden = input.ordenar ? ordenarPorCercania(pedidos, inicio) : pedidos;
 
@@ -362,6 +373,51 @@ export async function crearRuta(
   const lista = await listarRutas(empresaId);
   const creada = lista.find((r) => r.id === ruta!.id);
   return creada ? { ok: true, ruta: creada } : { ok: false, mensaje: "La ruta se creó pero no se pudo leer" };
+}
+
+/**
+ * Suma pedidos a una ruta que ya está en curso (sin anularla): van al final; con `ordenar`, las entregas
+ * que todavía no salieron se reordenan por cercanía desde la última que salió (o el punto de partida).
+ */
+export async function agregarARuta(
+  empresaId: string, rutaId: string, pedidoIds: string[], ordenar: boolean, aCaja: (pedidoId: string) => Promise<string | null>,
+): Promise<string | null> {
+  const ids = [...new Set(pedidoIds)];
+  if (!ids.length) return "Elegí al menos un pedido";
+  let { data: r, error: eR } = await db().from("entregas_rutas").select("id, estado, partida_lat, partida_lng").eq("empresa_id", empresaId).eq("id", rutaId).maybeSingle();
+  if (eR) ({ data: r } = await db().from("entregas_rutas").select("id, estado").eq("empresa_id", empresaId).eq("id", rutaId).maybeSingle());  // sin la receta 203
+  const ruta = r as { id: string; estado: string; partida_lat?: number | null; partida_lng?: number | null } | null;
+  if (!ruta) return "Ruta no encontrada";
+  if (ruta.estado !== "activa") return "La ruta ya está cerrada: armá una nueva";
+  const listos = await pedidosParaRuta(empresaId, ids, aCaja);
+  if (typeof listos === "string") return listos;
+
+  const { data: ps } = await db().from("entregas_paradas").select("id, secuencia, estado, pedido:pedidos_mostrador!pedido_id(ubicacion)").eq("ruta_id", rutaId).order("secuencia");
+  const actuales = (ps ?? []) as unknown as { id: string; secuencia: number; estado: string; pedido: { ubicacion: string | null } | null }[];
+  const ultima = actuales.reduce((m, p) => Math.max(m, p.secuencia), 0);
+  const ins = await db().from("entregas_paradas").insert(listos.map((p, i) => ({
+    empresa_id: empresaId, ruta_id: rutaId, pedido_id: p.id, secuencia: ultima + i + 1, seguimiento_token: token(),
+  }))).select("id, secuencia, estado, pedido_id");
+  if (ins.error) return /duplicate|unique/i.test(ins.error.message) ? "Algún pedido ya salió en otra ruta" : "No se pudieron sumar los pedidos";
+  if (!ordenar) return null;
+
+  // Reordenar lo que falta salir: las que ya salieron quedan primero, en su orden.
+  const nuevas = (ins.data ?? []) as { id: string; secuencia: number; estado: string; pedido_id: string }[];
+  const todas = [
+    ...actuales.map((p) => ({ id: p.id, secuencia: p.secuencia, estado: p.estado, ubicacion: p.pedido?.ubicacion ?? null })),
+    ...nuevas.map((p) => ({ id: p.id, secuencia: p.secuencia, estado: p.estado, ubicacion: listos.find((x) => x.id === p.pedido_id)?.ubicacion ?? null })),
+  ];
+  const salieron = todas.filter((p) => p.estado !== "asignado");
+  const faltan = todas.filter((p) => p.estado === "asignado");
+  const desde = [...salieron].reverse().map((p) => coordenadas(p.ubicacion)).find(Boolean)
+    ?? (ruta.partida_lat != null && ruta.partida_lng != null ? ([ruta.partida_lat, ruta.partida_lng] as [number, number]) : null);
+  const orden = [...salieron, ...ordenarPorCercania(faltan, desde)];
+  const ahora = new Date().toISOString();
+  for (let k = 0; k < orden.length; k++) {
+    if (orden[k].secuencia === k + 1) continue;
+    await db().from("entregas_paradas").update({ secuencia: k + 1, updated_at: ahora }).eq("id", orden[k].id);
+  }
+  return null;
 }
 
 /**
