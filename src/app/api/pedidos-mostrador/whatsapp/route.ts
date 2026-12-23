@@ -14,7 +14,7 @@ import { entregasDePedidos, listarRutas, listarRepartidores, type EntregaDePedid
 
 export const dynamic = "force-dynamic";
 
-type Fila = { id: string; entrega_ruta?: EntregaDePedido | null; whatsapp?: { comprobante_path?: string | null; comprobante_url?: string | null } | null };
+type Fila = { id: string; encomienda?: Record<string, unknown> | null; entrega_ruta?: EntregaDePedido | null; whatsapp?: { comprobante_path?: string | null; comprobante_url?: string | null } | null };
 
 export const GET = withTenant(
   async (ctx, req) => {
@@ -31,6 +31,12 @@ export const GET = withTenant(
       listarRepartidores(ctx.empresaId),
     ]);
     for (const p of lista.pedidos) p.entrega_ruta = entregas.get(p.id) ?? null;
+    // Receta 201: las encomiendas (transportadora) no salen con el delivery. Sin la receta, la columna no existe.
+    if (lista.pedidos.length) {
+      const { data: enc } = await ctx.db.select("pedidos_mostrador", "id, encomienda").in("id", lista.pedidos.map((p) => p.id)).not("encomienda", "is", null);
+      const porId = new Map(((enc ?? []) as unknown as { id: string; encomienda: Record<string, unknown> }[]).map((e) => [e.id, e.encomienda]));
+      for (const p of lista.pedidos) p.encomienda = porId.get(p.id) ?? null;
+    }
     const base = urlBase(req);
     const conLink = rutas.map(({ token, ...r }) => ({ ...r, link: `${base}/ruta/${token}` }));
     const deliverys = repartidores.map(({ token, ...r }) => ({ ...r, link: `${base}/delivery/${token}` }));

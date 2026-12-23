@@ -14,7 +14,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeftRight, CheckCircle2, ChevronLeft, Hand, Headset, MoreHorizontal, RotateCcw, Tag, UserRound, X } from "lucide-react";
+import { ArrowLeftRight, BadgeCheck, CheckCircle2, ChevronLeft, Hand, Headset, MoreHorizontal, RotateCcw, Tag, UserRound, X } from "lucide-react";
 import { HojaInferior } from "@/components/HojaInferior";
 import { MenuAcciones, type ItemMenu } from "@/components/MenuAcciones";
 import { ESTADO_CLASE, ESTADO_LABEL, inicial, nombreContacto, telefonoLegible, type FilaBandeja } from "@/modules/conversaciones/dominio";
@@ -41,6 +41,7 @@ export function CabeceraChat({
   onTransferir,
   onTicket,
   onFinalizar,
+  onCerrarVenta,
   onPrecargarFinalizar,
   onReabrir,
   onFila,
@@ -57,6 +58,8 @@ export function CabeceraChat({
   onTransferir: () => void;
   onTicket: () => void;
   onFinalizar: () => void;
+  /** Aprobar el pago del pedido de WhatsApp y cerrar como venta (solo canales de WhatsApp). */
+  onCerrarVenta?: () => void;
   onPrecargarFinalizar: () => void;
   onReabrir: () => void;
   onFila: (f: FilaBandeja) => void;
@@ -76,6 +79,7 @@ export function CabeceraChat({
   if (conv.cliente_id) mas.push({ etiqueta: "Ver ficha del cliente", icono: <UserRound className="h-4 w-4" />, onClick: () => router.push(`/clientes/${conv.cliente_id}`) });
   if (conv.prospecto_id) mas.push({ etiqueta: "Ver prospecto en CRM", icono: <ArrowLeftRight className="h-4 w-4" />, onClick: () => router.push(`/crm?p=${conv.prospecto_id}`) });
   if (puedeSoporte) mas.push({ etiqueta: "Cargar ticket de soporte", icono: <Headset className="h-4 w-4" />, onClick: onTicket });
+  if (!cerrada && onCerrarVenta) mas.push({ etiqueta: "Cerrar venta", icono: <BadgeCheck className="h-4 w-4" />, onClick: onCerrarVenta, tono: "exito" });
   if (!cerrada) {
     mas.push({
       etiqueta: "Finalizar conversación",
@@ -175,6 +179,11 @@ export function CabeceraChat({
             {puedeSoporte ? (
               <button type="button" onClick={onTicket} title="Cargar un ticket de soporte para este cliente" className={`${btn} border-violet-200 bg-white text-violet-700 hover:border-violet-300 hover:bg-violet-50`}>
                 <Headset className="h-3.5 w-3.5 shrink-0" aria-hidden /> Soporte
+              </button>
+            ) : null}
+            {!cerrada && onCerrarVenta ? (
+              <button type="button" disabled={ocupado} onClick={onCerrarVenta} title="Aprobar el pago del pedido y cerrar el chat como venta" className={`${btn} border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100`}>
+                <BadgeCheck className="h-3.5 w-3.5 shrink-0" aria-hidden /> Cerrar venta
               </button>
             ) : null}
             {!cerrada ? (

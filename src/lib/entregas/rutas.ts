@@ -269,6 +269,10 @@ export async function crearRuta(
     const no = motivoNoSale(p);
     if (no) return { ok: false, mensaje: no };
   }
+  // Receta 201: una encomienda va por transportadora, no con el delivery (sin la receta, la consulta falla y sigue).
+  const { data: enc } = await db().from("pedidos_mostrador").select("numero").eq("empresa_id", empresaId).in("id", ids).not("encomienda", "is", null);
+  const encomienda = (enc ?? []) as { numero: number }[];
+  if (encomienda.length) return { ok: false, mensaje: `${etiquetaPedido(encomienda[0].numero)} es encomienda por transportadora: no va con el delivery` };
   const vivas = await entregasDePedidos(empresaId, ids);
   for (const p of pedidos) {
     const e = vivas.get(p.id);

@@ -65,6 +65,8 @@ export type PedidoMostrador = {
   whatsapp?: DatosPedidoWhatsapp | null;
   /** Receta 196: su entrega con el delivery (la agrega GET /api/pedidos-mostrador/whatsapp). */
   entrega_ruta?: EntregaRutaPedido | null;
+  /** Receta 201: va por transportadora (encomienda), no con el delivery propio. La agrega GET /api/pedidos-mostrador/whatsapp. */
+  encomienda?: { transportadora?: string; ciudad?: string; despachada_at?: string | null } | null;
 };
 
 /** Receta 196: en qué hoja de ruta va un pedido y cómo va. */

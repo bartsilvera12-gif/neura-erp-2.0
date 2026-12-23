@@ -239,12 +239,13 @@ function columnaDe(p: PedidoMostrador): ColumnaId | null {
   return null;
 }
 
-/** ¿Puede salir a reparto? (por preparar y con envío) */
-const vaAReparto = (p: PedidoMostrador) => columnaDe(p) === "preparar" && p.whatsapp?.entrega === "envio";
+/** ¿Puede salir a reparto? (por preparar, con envío y con nuestro delivery: las encomiendas van por transportadora) */
+const vaAReparto = (p: PedidoMostrador) => columnaDe(p) === "preparar" && p.whatsapp?.entrega === "envio" && !p.encomienda;
 
 /** Qué pasa al soltar un pedido en otra columna: la acción, o por qué no se puede. */
 function movimiento(p: PedidoMostrador, desde: ColumnaId, hacia: ColumnaId): { accion: "aprobar_pago" | "a_caja" | "a_ruta" } | { no: string } {
   if ((desde === "pago" || desde === "revisar") && hacia === "preparar") return { accion: "aprobar_pago" };
+  if (desde === "preparar" && hacia === "reparto" && p.encomienda) return { no: "Es una encomienda por transportadora: no va con el delivery. Marcala en Encomiendas pendientes cuando la despachen." };
   if (desde === "preparar" && hacia === "reparto") return p.whatsapp?.entrega === "envio" ? { accion: "a_ruta" } : { no: "Ese pedido es para retirar en el local: mandalo a Caja." };
   if (desde === "preparar" && hacia === "caja") return p.estado === "whatsapp" ? { accion: "a_caja" } : { no: "Ese pedido ya está en caja: mandalo a reparto de nuevo." };
   if ((desde === "pago" || desde === "revisar") && (hacia === "caja" || hacia === "reparto")) return { no: "Primero aprobá el pago: llevalo a Por preparar." };
@@ -313,9 +314,15 @@ function TarjetaChica({ p, color, onAbrir, enOverlay = false }: { p: PedidoMostr
         ) : (
           <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-4 ${pago.clase}`}>{pago.texto}</span>
         )}
-        <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium leading-4 text-slate-600">
-          {w?.entrega === "envio" ? <><Truck className="h-3 w-3" /> Envío</> : <><Store className="h-3 w-3" /> Retira</>}
-        </span>
+        {p.encomienda ? (
+          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-amber-800">
+            <Package className="h-3 w-3" /> Transportadora{p.encomienda.ciudad ? ` · ${p.encomienda.ciudad}` : ""}
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium leading-4 text-slate-600">
+            {w?.entrega === "envio" ? <><Bike className="h-3 w-3" /> Delivery</> : <><Store className="h-3 w-3" /> Retira</>}
+          </span>
+        )}
       </div>
       <p className="border-t border-slate-100 pt-1.5 text-right text-sm font-bold tabular-nums text-slate-900">{formatGs(p.total)}</p>
     </div>

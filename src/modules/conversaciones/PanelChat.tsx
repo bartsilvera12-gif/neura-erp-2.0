@@ -16,9 +16,10 @@ import { olvidarFicha } from "@/modules/conversaciones/ficha-cache";
 const FichaContacto = dynamic(() => import("@/modules/conversaciones/FichaContacto").then((m) => m.FichaContacto), { ssr: false });
 const ModalTransferir = dynamic(() => import("@/modules/conversaciones/ModalTransferir").then((m) => m.ModalTransferir), { ssr: false });
 const ModalFinalizar = dynamic(() => import("@/modules/conversaciones/ModalFinalizar").then((m) => m.ModalFinalizar), { ssr: false });
+const ModalCerrarVenta = dynamic(() => import("@/modules/conversaciones/ModalCerrarVenta").then((m) => m.ModalCerrarVenta), { ssr: false });
 const ModalTicket = dynamic(() => import("@/modules/conversaciones/ModalTicket").then((m) => m.ModalTicket), { ssr: false });
 
-type Ventana = null | "ficha" | "transferir" | "finalizar" | "ticket";
+type Ventana = null | "ficha" | "transferir" | "finalizar" | "ticket" | "venta";
 
 export function PanelChat({
   conv,
@@ -119,6 +120,7 @@ export function PanelChat({
         onTransferir={() => setVentana("transferir")}
         onTicket={() => setVentana("ticket")}
         onFinalizar={() => setVentana("finalizar")}
+        onCerrarVenta={conv.canal_tipo === "whatsapp" ? () => setVentana("venta") : undefined}
         onPrecargarFinalizar={() => void pedirCatalogoCierre().catch(() => {})}
         onReabrir={() => void correr(() => accionConversacion(conv.id, { accion: "reabrir" }))}
         onFila={onFila}
@@ -201,6 +203,18 @@ export function PanelChat({
       ) : null}
       {ventana === "finalizar" ? (
         <ModalFinalizar
+          conv={conv}
+          onCerrar={cerrarVentana}
+          onListo={(f, aviso) => {
+            if (f) onFila(f);
+            olvidarFicha(conv.id);
+            setVentana(null);
+            onAviso(aviso);
+          }}
+        />
+      ) : null}
+      {ventana === "venta" ? (
+        <ModalCerrarVenta
           conv={conv}
           onCerrar={cerrarVentana}
           onListo={(f, aviso) => {
