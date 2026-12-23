@@ -182,9 +182,11 @@ type Venta = {
   pedido_id: string; etiqueta: string; cliente: string; telefono: string; total: number; pagado_at: string; entrega: string;
   aprobado_a_mano: boolean; comprobante_url: string | null; comprobante_es_pdf: boolean;
   /** Todas las fotos o PDF que mandó para pagar (la última primero). */
-  comprobantes?: { url: string; es_pdf: boolean }[];
+  comprobantes?: { url: string; es_pdf: boolean; descargar?: string }[];
+  ciudad?: string; tipo_entrega?: string;
 };
-const fotosDe = (v: Venta) => (v.comprobantes?.length ? v.comprobantes : v.comprobante_url ? [{ url: v.comprobante_url, es_pdf: v.comprobante_es_pdf }] : []);
+const fotosDe = (v: Venta): { url: string; es_pdf: boolean; descargar?: string }[] =>
+  v.comprobantes?.length ? v.comprobantes : v.comprobante_url ? [{ url: v.comprobante_url, es_pdf: v.comprobante_es_pdf }] : [];
 
 /** Quién compró ese día (o en un rango), con su comprobante al lado; con atajos, desde/hasta y búsqueda. */
 function VentasDelDia({ fecha }: { fecha: string }) {
@@ -248,34 +250,63 @@ function VentasDelDia({ fecha }: { fecha: string }) {
       ) : !visibles.length ? (
         <p className="py-3 text-sm text-slate-500">{q ? "Ninguna venta coincide con la búsqueda." : varios ? "En esas fechas no hubo ventas pagadas." : "Ese día no hubo ventas pagadas."}</p>
       ) : (
-        <ul className="divide-y divide-slate-100">
-          {visibles.map((v) => (
-            <li key={v.pedido_id} className="flex items-center gap-3 py-2">
-              {fotosDe(v).length ? (
-                <button type="button" onClick={() => setGrande(v)} title={fotosDe(v).length > 1 ? `Ver los ${fotosDe(v).length} comprobantes` : "Ver comprobante"} className="relative flex shrink-0 gap-1">
-                  {fotosDe(v).slice(0, 3).map((f, i) => (
-                    <span key={i} className="flex h-14 w-11 items-center justify-center overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200 hover:ring-[var(--brand)]">
-                      {f.es_pdf ? <FileText className="h-5 w-5 text-slate-500" /> : (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={f.url} alt="Comprobante" className="h-full w-full object-cover" />
-                      )}
-                    </span>
-                  ))}
-                  {fotosDe(v).length > 1 ? (
-                    <span className="absolute -right-1.5 -top-1.5 rounded-full bg-slate-900 px-1.5 text-[10px] font-bold text-white">{fotosDe(v).length}</span>
-                  ) : null}
-                </button>
-              ) : (
-                <span className="flex h-14 w-11 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-center text-[9px] leading-tight text-slate-400 ring-1 ring-slate-200">sin foto</span>
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-slate-900">{v.cliente} <span className="font-normal text-slate-400">· {v.etiqueta}</span></p>
-                <p className="truncate text-xs text-slate-500">{v.telefono ? `${v.telefono} · ` : ""}{v.entrega} · pagó {varios ? `${fechaCorta(v.pagado_at)} ` : ""}{hora(v.pagado_at)}{v.aprobado_a_mano ? " · aprobado a mano" : ""}</p>
-              </div>
-              <span className="shrink-0 text-sm font-bold tabular-nums text-slate-900">{gs(v.total)}</span>
-            </li>
-          ))}
-        </ul>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[860px] text-sm">
+            <thead className="text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              <tr className="border-b border-slate-100">
+                <th className="py-2 pr-3">Fecha de compra</th>
+                <th className="py-2 pr-3">Pedido</th>
+                <th className="py-2 pr-3">Cliente</th>
+                <th className="py-2 pr-3">Teléfono</th>
+                <th className="py-2 pr-3">Ciudad</th>
+                <th className="py-2 pr-3">Entrega</th>
+                <th className="py-2 pr-3 text-right">Monto</th>
+                <th className="py-2 pr-3">Validado</th>
+                <th className="py-2">Comprobante</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {visibles.map((v) => {
+                const fotos = fotosDe(v);
+                return (
+                  <tr key={v.pedido_id} className="align-middle">
+                    <td className="whitespace-nowrap py-2 pr-3 tabular-nums text-slate-700">{fechaCorta(v.pagado_at)} {hora(v.pagado_at)}</td>
+                    <td className="whitespace-nowrap py-2 pr-3 font-semibold text-slate-900">{v.etiqueta}</td>
+                    <td className="py-2 pr-3 font-medium text-slate-900">{v.cliente}</td>
+                    <td className="whitespace-nowrap py-2 pr-3 tabular-nums text-slate-600">{v.telefono || "—"}</td>
+                    <td className="py-2 pr-3 text-slate-600">{v.ciudad || "—"}</td>
+                    <td className="whitespace-nowrap py-2 pr-3 text-slate-600">{v.tipo_entrega ?? v.entrega}</td>
+                    <td className="whitespace-nowrap py-2 pr-3 text-right font-semibold tabular-nums text-slate-900">{gs(v.total)}</td>
+                    <td className="whitespace-nowrap py-2 pr-3 text-xs text-slate-600">{v.aprobado_a_mano ? "A mano" : "Bot"}</td>
+                    <td className="py-2">
+                      {fotos.length ? (
+                        <div className="flex items-center gap-2">
+                          <button type="button" onClick={() => setGrande(v)} title="Ver" className="relative flex h-11 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-slate-100 ring-1 ring-slate-200 hover:ring-[var(--brand)]">
+                            {fotos[0].es_pdf ? <FileText className="h-4 w-4 text-slate-500" /> : (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={fotos[0].url} alt="Comprobante" className="h-full w-full object-cover" />
+                            )}
+                            {fotos.length > 1 ? <span className="absolute right-0 top-0 rounded-bl bg-slate-900 px-1 text-[9px] font-bold text-white">{fotos.length}</span> : null}
+                          </button>
+                          <div className="flex flex-col gap-0.5 text-xs font-semibold">
+                            <button type="button" onClick={() => setGrande(v)} className="text-left text-[var(--brand)] hover:underline">Abrir{fotos.length > 1 ? ` (${fotos.length})` : ""}</button>
+                            <span className="flex flex-wrap gap-x-1.5">
+                              {fotos.map((f, i) => (
+                                <a key={i} href={f.descargar ?? f.url} download className="text-slate-600 hover:text-slate-900 hover:underline">
+                                  Descargar{fotos.length > 1 ? ` ${i + 1}` : ""}
+                                </a>
+                              ))}
+                            </span>
+                          </div>
+                        </div>
+                      ) : <span className="text-xs text-slate-400">Sin foto</span>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
       {grande && fotosDe(grande).length ? (
         <CapaModal onClose={() => setGrande(null)}>

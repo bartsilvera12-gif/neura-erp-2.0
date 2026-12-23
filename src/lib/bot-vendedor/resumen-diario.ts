@@ -83,7 +83,9 @@ export type VentaDelDia = {
   /** Link firmado al comprobante (vale 1 h); null si no mandó foto. */
   comprobante_url: string | null; comprobante_es_pdf: boolean;
   /** Todas las fotos o PDF que mandó el cliente para pagar ese pedido (si mandó más de uno), la última primero. */
-  comprobantes: { url: string; es_pdf: boolean }[];
+  comprobantes: { url: string; es_pdf: boolean; descargar: string }[];
+  /** Ciudad de entrega y tipo ("Delivery", "Encomienda TSI", "Retira") por separado, para la tabla. */
+  ciudad: string; tipo_entrega: string;
 };
 
 /** Las ventas pagadas un día (hora de Paraguay), con el comprobante de cada una para verlo. */
@@ -129,6 +131,8 @@ export async function ventasDelDia(
   return ventas.map((p) => {
     const tel = (p.contacto_telefono ?? "").replace(/^595/, "0");
     const ciudad = (p.nota ?? "").match(/Ciudad según mapa:\s*([^.(·]+)/i)?.[1]?.trim();
+    const tipoEntrega = p.encomienda ? `Encomienda${p.encomienda.transportadora ? ` ${p.encomienda.transportadora}` : ""}` : p.entrega === "envio" ? "Delivery" : "Retira";
+    const ciudadEntrega = (p.encomienda?.ciudad ?? ciudad ?? "").trim();
     const entrega = p.encomienda
       ? `Encomienda${p.encomienda.transportadora ? ` ${p.encomienda.transportadora}` : ""}${p.encomienda.ciudad ? ` · ${p.encomienda.ciudad}` : ""}`
       : p.entrega === "envio" ? `Delivery${ciudad ? ` · ${ciudad}` : ""}` : "Retira";
@@ -145,9 +149,17 @@ export async function ventasDelDia(
           ...(extras.get(p.id) ?? []),
         ];
         const vistos = new Set<string>();
-        return lista.filter((x) => !vistos.has(x.path) && vistos.add(x.path) && urls.has(x.path))
-          .map((x) => ({ url: urls.get(x.path)!, es_pdf: (x.mime ?? "").includes("pdf") }));
+        const etq = `P-${String(p.numero).padStart(4, "0")}`;
+        const filtrados = lista.filter((x) => !vistos.has(x.path) && vistos.add(x.path) && urls.has(x.path));
+        return filtrados.map((x, i) => {
+          const es_pdf = (x.mime ?? "").includes("pdf");
+          const nombre = `Comprobante_${etq}${filtrados.length > 1 ? `_${i + 1}` : ""}.${es_pdf ? "pdf" : (x.mime ?? "").includes("png") ? "png" : "jpg"}`;
+          const url = urls.get(x.path)!;
+          // El link firmado de Storage baja el archivo (en vez de abrirlo) con ?download=nombre.
+          return { url, es_pdf, descargar: `${url}${url.includes("?") ? "&" : "?"}download=${encodeURIComponent(nombre)}` };
+        });
       })(),
+      ciudad: ciudadEntrega, tipo_entrega: tipoEntrega,
     };
   });
 }
