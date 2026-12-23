@@ -4,8 +4,8 @@
  * "Cerrar venta" desde el chat: elegís el pedido de WhatsApp de este cliente, se aprueba el pago a mano
  * (igual que arrastrarlo a "Por preparar" en Caja › Pedidos de WhatsApp) y el chat se cierra como venta
  * (VENTAS / Venta confirmada, CRM en Cerrado). Opcional: avisarle al cliente por WhatsApp.
- * Sin comprobante no se puede; sin la ubicación del mapa (delivery) se aprueba el pago pero el chat se
- * cierra recién cuando la mande (lo maneja el bot: estadoCierre).
+ * Lo decide una persona: se aprueba aunque no haya comprobante en el sistema o falte la ubicación (si
+ * falta, se le pide al cliente y se anota sola en el pedido cuando la mande).
  */
 import { useEffect, useState } from "react";
 import { BadgeCheck, Package, Bike } from "lucide-react";
@@ -32,7 +32,7 @@ export function ModalCerrarVenta({ conv, onCerrar, onListo }: { conv: FilaBandej
       .then((r) => {
         if (!vivo) return;
         setPedidos(r.pedidos);
-        setElegido(r.pedidos.find((p) => !p.pagado && p.comprobante)?.id ?? null);
+        setElegido(r.pedidos.find((p) => !p.pagado)?.id ?? null);
       })
       .catch((e) => vivo && (setError((e as Error).message), setPedidos([])));
     return () => {
@@ -51,7 +51,7 @@ export function ModalCerrarVenta({ conv, onCerrar, onListo }: { conv: FilaBandej
     try {
       await apiFetch(`/api/pedidos-mostrador/whatsapp/${p.id}`, { method: "POST", body: JSON.stringify({ accion: "aprobar_pago", avisar }) });
       const fila = await pedirResumen(conv.id).catch(() => null);
-      onListo(fila, p.ubicacion ? `Venta cerrada: ${p.etiqueta}${avisar ? " · se le avisó al cliente" : ""}` : `Pago aprobado: ${p.etiqueta} · falta la ubicación, el chat sigue abierto`);
+      onListo(fila, `Venta cerrada: ${p.etiqueta} pasó a Por preparar${avisar ? " · se le avisó al cliente" : ""}`);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -69,13 +69,13 @@ export function ModalCerrarVenta({ conv, onCerrar, onListo }: { conv: FilaBandej
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Pedido a confirmar</p>
               <div className="space-y-2">
                 {pendientes.map((p) => (
-                  <label key={p.id} className={`flex items-center gap-3 rounded-xl border p-3 ${!p.comprobante ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-70" : elegido === p.id ? "cursor-pointer border-[var(--brand-400)] bg-[var(--brand-400)]/5" : "cursor-pointer border-slate-200 hover:bg-slate-50"}`}>
-                    <input type="radio" name="pedido" className="h-4 w-4 accent-[var(--brand)]" disabled={!p.comprobante} checked={elegido === p.id} onChange={() => setElegido(p.id)} />
+                  <label key={p.id} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${elegido === p.id ? "border-[var(--brand-400)] bg-[var(--brand-400)]/5" : "border-slate-200 hover:bg-slate-50"}`}>
+                    <input type="radio" name="pedido" className="h-4 w-4 accent-[var(--brand)]" checked={elegido === p.id} onChange={() => setElegido(p.id)} />
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-slate-900">{p.etiqueta} · {gs(p.total)}</p>
                       <p className="text-xs text-slate-500">Cargado {fecha(p.creado_at)}</p>
-                      {!p.comprobante ? <p className="mt-0.5 text-xs font-medium text-rose-700">Falta el comprobante: no se puede cerrar la venta</p> : null}
-                      {p.comprobante && !p.ubicacion ? <p className="mt-0.5 text-xs font-medium text-amber-700">Falta la ubicación del mapa: se aprueba el pago, se la pide y el chat se cierra cuando la mande</p> : null}
+                      {!p.comprobante ? <p className="mt-0.5 text-xs text-slate-500">Sin comprobante cargado en el sistema (se aprueba igual)</p> : null}
+                      {!p.ubicacion ? <p className="mt-0.5 text-xs text-amber-700">Sin ubicación del mapa: se la pedimos y se anota sola cuando la mande</p> : null}
                     </div>
                     {p.encomienda ? (
                       <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800"><Package className="h-3 w-3" /> Transportadora</span>

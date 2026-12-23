@@ -1249,13 +1249,14 @@ async function ubicacionReciente(convId: string, desde: string | null): Promise<
   return null;
 }
 
-/** Llegó la ubicación: se anota en el pedido de esta charla que va con delivery y no la tenía. */
+/**
+ * Llegó la ubicación: se anota en el pedido de este chat que va con delivery, todavía no salió y no la
+ * tenía (de los últimos 3 días, aunque la venta ya se haya cerrado: una persona la aprueba sin ubicación).
+ */
 async function anotarUbicacionEnPedido(convId: string, ubicacion: string, lugar: string | null): Promise<void> {
-  const fin = await ultimaFinalizada(convId);
-  let q = db().from("pedidos_mostrador").select("id, direccion, ubicacion, entrega").eq("conversacion_id", convId).eq("origen", "whatsapp")
-    .in("estado", ["whatsapp", "en_caja"]).eq("entrega", "envio").is("ubicacion", null).order("creado_at", { ascending: false }).limit(1);
-  if (fin) q = q.gt("creado_at", fin);
-  const { data } = await q;
+  const { data } = await db().from("pedidos_mostrador").select("id, direccion, ubicacion, entrega").eq("conversacion_id", convId).eq("origen", "whatsapp")
+    .in("estado", ["whatsapp", "en_caja"]).eq("entrega", "envio").is("ubicacion", null)
+    .gte("creado_at", new Date(Date.now() - 3 * 86_400_000).toISOString()).order("creado_at", { ascending: false }).limit(1);
   const p = ((data ?? []) as { id: string; direccion: string | null }[])[0];
   if (!p) return;
   const dir = [(p.direccion ?? "").replace(/\s*·?\s*PENDIENTE:[^·]*/i, "").trim(), lugar ? `Ubicación en el mapa: ${lugar}` : ""].filter(Boolean).join(" · ");
@@ -1299,12 +1300,10 @@ export async function avisarPagoAprobado(conversacionId: string | null | undefin
     }
     // mensaje: false → el equipo ya le confirmó por su cuenta: solo se cierra la venta.
     if (o.mensaje !== false) await enviar(conv, `✅ ¡Pedido *${etiqueta}* confirmado! Recibimos tu pago. Ya lo estamos preparando y te avisamos por acá cuando sale. 🎉`);
-    // Sin la ubicación (delivery) no se cierra: se la pide y se cierra cuando la mande.
+    // Lo aprobó una persona: se cierra la venta igual. Si falta la ubicación (delivery), se la pide; cuando
+    // la mande se anota sola en el pedido (anotarUbicacionEnPedido busca también en charlas cerradas).
     const cierre = await estadoCierre(conv.id, pedidoId);
-    if (cierre?.falta === "ubicacion") {
-      if (o.mensaje !== false) await enviar(conv, PEDIR_UBICACION);
-      return;
-    }
+    if (cierre?.falta === "ubicacion" && o.mensaje !== false) await enviar(conv, PEDIR_UBICACION);
     await cerrarPorVenta(conv, etiqueta, "pago aprobado por la tienda");
   } catch (e) {
     console.error("[bot-vendedor] aviso de pago aprobado", (e as Error).message);
