@@ -28,6 +28,11 @@ export type FuenteDelivery = { tipo: "ruta" | "repartidor"; token: string };
 const urlDe = (f: FuenteDelivery) => `/api/publico/${f.tipo}/${f.token}`;
 
 const gs = (n: number) => `Gs ${Math.round(n).toLocaleString("es-PY")}`;
+/** 595983356352 → "0983 356 352". */
+const telLegible = (t: string) => {
+  const local = t.startsWith("595") ? `0${t.slice(3)}` : t;
+  return local.length === 10 ? `${local.slice(0, 4)} ${local.slice(4, 7)} ${local.slice(7)}` : local;
+};
 /** "PENDRIVE DE MÚSICA" → "Pendrive de música". */
 const legibleProd = (t: string) => (t === t.toUpperCase() ? t.charAt(0) + t.slice(1).toLowerCase() : t);
 const MOTIVOS = ["No estaba / no atendió", "Dirección equivocada", "Rechazó el pedido", "No llegué a tiempo"];
@@ -376,6 +381,12 @@ function TarjetaParada({ rutaToken, p, activa, destacada = false, onCambio, alSa
             <p className="flex items-center gap-2 rounded-2xl bg-[color-mix(in_srgb,var(--brand)_10%,white)] px-3 py-2 text-xs font-semibold text-[var(--brand)]">
               <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--brand)]" /> En camino · el cliente te ve en su mapa
             </p>
+          ) : null}
+          {tel ? (
+            <a href={`tel:+${tel}`} className="flex items-center justify-between gap-2 rounded-2xl bg-slate-50 px-3 py-2.5 ring-1 ring-slate-200 active:bg-slate-100">
+              <span className="flex items-center gap-2 text-sm text-slate-600"><Phone className="h-4 w-4 text-slate-500" /> Cliente</span>
+              <span className="text-base font-extrabold tabular-nums tracking-wide text-slate-900">{telLegible(tel)}</span>
+            </a>
           ) : null}
           <div className="grid grid-cols-4 gap-2">
             {maps ? <a href={maps} target="_blank" rel="noreferrer" className={ACCION}><Navigation className="h-5 w-5 text-[#1a73e8]" /> Maps</a> : <span className={`${ACCION} opacity-40`}><Navigation className="h-5 w-5" /> Maps</span>}
