@@ -7,6 +7,7 @@
  *      bot de Sorteos; y los estados de entrega de lo que mandamos.
  * Sin secreto (ni del canal ni del entorno) el webhook queda CERRADO: nadie puede llenar la cola.
  */
+import { esAvisoDeVenta } from "@/lib/bot-vendedor/aviso-venta";
 import { anotarEstadoCampana } from "@/lib/sorteos/campanas-envio";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { systemClient } from "@/lib/supabase/clients";
@@ -141,6 +142,8 @@ export async function procesarEvento(eventoId: number, proveedor: ProveedorWebho
       // Respuesta del equipo escrita en el celular (por QR): se guarda como saliente y nada más. No es
       // un mensaje del cliente, así que no dispara bots ni asignaciones (receta 174).
       if (e.desde_celular) {
+        // Aviso interno de venta que mandó el propio bot al equipo (receta 205): no es una charla.
+        if (esAvisoDeVenta(e.contenido)) continue;
         const { error } = await systemClient().rpc("chat_registrar_desde_celular", {
           p_canal: canal.id, p_telefono: e.telefono, p_nombre: null, p_externo_id: e.externo_id ?? null,
           p_tipo: e.tipo ?? "texto", p_contenido: e.contenido ?? null,

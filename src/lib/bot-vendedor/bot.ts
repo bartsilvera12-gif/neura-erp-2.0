@@ -14,6 +14,7 @@
  * después finalizó el chat: Finalizar le devuelve el chat al bot). "Asesor" o el pedido explícito
  * del cliente lo pasan a una persona.
  */
+import { MARCA_AVISO_VENTA } from "@/lib/bot-vendedor/aviso-venta";
 import { agenciasTSI } from "@/lib/bot-vendedor/transportadoras/tsi";
 import { coordenadasEnTexto, linkDeMaps, lugarDeUbicacion, textoLugar, ubicacionDeLinkMaps } from "@/lib/bot-vendedor/geo";
 import Anthropic from "@anthropic-ai/sdk";
@@ -1274,7 +1275,7 @@ function telefonoAviso(t: string): string | null {
  * Aviso de venta confirmada (receta 205): a la campanita de los administradores del ERP y, por WhatsApp
  * desde el número del bot, a los teléfonos de bot_vendedor_config.aviso_venta_telefonos. Nunca tira.
  */
-export async function avisarVenta(conv: Conv, etiqueta: string, como: string): Promise<void> {
+async function avisarVenta(conv: Conv, etiqueta: string, como: string): Promise<void> {
   try {
     const numero = Number(etiqueta.replace(/\D/g, ""));
     const { data: ped } = await db().from("pedidos_mostrador")
@@ -1312,7 +1313,7 @@ export async function avisarVenta(conv: Conv, etiqueta: string, como: string): P
     if (eCfg || !conv.canal) return;  // sin la receta 205 no hay a quién mandar
     const tels = ((cfg as { aviso_venta_telefonos?: string | null } | null)?.aviso_venta_telefonos ?? "").split(/[,;\n]/).map(telefonoAviso).filter((t): t is string => !!t);
     if (!tels.length) return;
-    const texto = [`🎉 *Venta confirmada* · ${etiqueta}`, `👤 ${cliente}${tel ? ` · ${tel}` : ""}`, `💰 ${gs(Number(p.total))}${items ? ` (${items})` : ""}`, entrega, `✅ ${como.charAt(0).toUpperCase()}${como.slice(1)}`].join("\n");
+    const texto = [`${MARCA_AVISO_VENTA} · ${etiqueta}`, `👤 ${cliente}${tel ? ` · ${tel}` : ""}`, `💰 ${gs(Number(p.total))}${items ? ` (${items})` : ""}`, entrega, `✅ ${como.charAt(0).toUpperCase()}${como.slice(1)}`].join("\n");
     const c = conectorPara(conv.canal.proveedor);
     for (const t of tels) {
       await c.enviarTexto({ canal: conv.canal, telefono: t, externoContacto: null }, texto).catch((err) => console.error("[bot-vendedor] aviso de venta (WhatsApp)", (err as Error).message));
