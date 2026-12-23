@@ -41,11 +41,18 @@ export function MapaEnVivo({ puntos, alto = 300, color = "#2563eb", recorrido = 
 }) {
   const caja = useRef<HTMLDivElement>(null);
   const [ancho, setAncho] = useState(360);
-  // Lo que movió la persona: zoom extra sobre el encuadre y corrimiento en píxeles. null = encuadre automático.
+  // Lo que movió la persona: zoom extra (con decimales: zoom suave) sobre el encuadre y corrimiento en
+  // píxeles. null = encuadre automático.
   const [vista, setVista] = useState<{ dz: number; dx: number; dy: number } | null>(null);
   const arrastre = useRef<{ x: number; y: number; dx: number; dy: number } | null>(null);
   const dedos = useRef(new Map<number, { x: number; y: number }>());
   const pellizco = useRef<number | null>(null);
+  const zFitRef = useRef(16);
+  // La moto se desliza solo cuando cambia su posición GPS (no al mover o acercar el mapa).
+  const claveMoto = puntos.filter((p) => p.tipo === "delivery").map((p) => `${p.lat},${p.lng}`).join("|");
+  const motoAntes = useRef(claveMoto);
+  const animarMoto = motoAntes.current !== claveMoto;
+  useEffect(() => { motoAntes.current = claveMoto; });
 
   useEffect(() => {
     const el = caja.current;
@@ -55,13 +62,24 @@ export function MapaEnVivo({ puntos, alto = 300, color = "#2563eb", recorrido = 
     return () => ro.disconnect();
   }, []);
 
-  // Rueda del mouse: zoom (sin que la página haga scroll mientras el puntero está sobre el mapa).
+  /** Acerca (paso > 0) o aleja, dejando quieto el punto (rx, ry) del mapa (desde el centro, en píxeles). */
+  const zoomEn = (paso: number, rx = 0, ry = 0) =>
+    setVista((a) => {
+      const b = a ?? { dz: 0, dx: 0, dy: 0 };
+      const dz = Math.min(19 - zFitRef.current, Math.max(8 - zFitRef.current, b.dz + paso));
+      const f = 2 ** (dz - b.dz);
+      return { dz, dx: f * b.dx - rx * (f - 1), dy: f * b.dy - ry * (f - 1) };
+    });
+
+  // Rueda del mouse o trackpad: zoom gradual hacia el puntero (sin que la página haga scroll).
   useEffect(() => {
     const el = caja.current;
     if (!el) return;
     const rueda = (e: WheelEvent) => {
       e.preventDefault();
-      zoom(e.deltaY < 0 ? 1 : -1);
+      const r = el.getBoundingClientRect();
+      const paso = Math.max(-0.6, Math.min(0.6, -e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.002)));
+      zoomEn(paso, e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2);
     };
     el.addEventListener("wheel", rueda, { passive: false });
     return () => el.removeEventListener("wheel", rueda);
@@ -81,9 +99,14 @@ export function MapaEnVivo({ puntos, alto = 300, color = "#2563eb", recorrido = 
       if (w <= ancho - mx * 2 && h <= alto - my * 2) break;
     }
   }
+  zFitRef.current = zFit;
   const v = vista ?? { dz: 0, dx: 0, dy: 0 };
-  const z = Math.min(19, Math.max(8, zFit + v.dz));
-  const esc = 2 ** (z - zFit);
+  // Zoom con decimales: los mosaicos son del nivel entero más cercano, estirados o achicados.
+  const zf = Math.min(19, Math.max(8, zFit + v.dz));
+  const z = Math.round(zf);
+  const s = 2 ** (zf - z);
+  const T = TILE * s;
+  const esc = 2 ** (zf - zFit);
   const fit = puntos.map((p) => px(p.lat, p.lng, zFit));
   const cxFit = (Math.max(...fit.map((p) => p.x)) + Math.min(...fit.map((p) => p.x))) / 2;
   const cyFit = (Math.max(...fit.map((p) => p.y)) + Math.min(...fit.map((p) => p.y))) / 2 - 10;
@@ -93,13 +116,13 @@ export function MapaEnVivo({ puntos, alto = 300, color = "#2563eb", recorrido = 
   const y0 = cy - alto / 2;
   const max = 2 ** z;
   const tiles: { x: number; y: number; key: string }[] = [];
-  for (let tx = Math.floor(x0 / TILE); tx <= Math.floor((x0 + ancho) / TILE); tx++) {
-    for (let ty = Math.floor(y0 / TILE); ty <= Math.floor((y0 + alto) / TILE); ty++) {
+  for (let tx = Math.floor(x0 / T); tx <= Math.floor((x0 + ancho) / T); tx++) {
+    for (let ty = Math.floor(y0 / T); ty <= Math.floor((y0 + alto) / T); ty++) {
       if (ty < 0 || ty >= max) continue;
       tiles.push({ x: tx, y: ty, key: `${z}/${tx}/${ty}` });
     }
   }
-  const ps = puntos.map((p) => ({ ...p, ...px(p.lat, p.lng, z) }));
+  const ps = puntos.map((p) => { const q = px(p.lat, p.lng, z); return { ...p, x: q.x * s, y: q.y * s }; });
   const deliverys = ps.filter((p) => p.tipo === "delivery");
   const casa = ps.find((p) => p.tipo === "destino");
   const paradas = ps.filter((p) => p.tipo === "parada");
@@ -108,13 +131,12 @@ export function MapaEnVivo({ puntos, alto = 300, color = "#2563eb", recorrido = 
     ? [...new Set(paradas.map((p) => p.grupo ?? ""))].map((g) => paradas.filter((p) => (p.grupo ?? "") === g).sort((a, b) => (a.numero ?? 0) - (b.numero ?? 0)))
     : [];
 
-  function zoom(paso: number) {
-    setVista((a) => {
-      const b = a ?? { dz: 0, dx: 0, dy: 0 };
-      const dz = Math.min(19 - zFit, Math.max(8 - zFit, b.dz + paso));
-      const f = 2 ** (dz - b.dz);
-      return { dz, dx: b.dx * f, dy: b.dy * f };
-    });
+  /** Centra el mapa en un punto, de cerca (para "Ir al delivery"). */
+  function irA(lat: number, lng: number) {
+    const dz = Math.min(19, 15) - zFit;
+    const e = 2 ** dz;
+    const q = px(lat, lng, zFit);
+    setVista({ dz, dx: (cxFit - q.x) * e, dy: (cyFit - q.y) * e });
   }
   function abajo(e: React.PointerEvent) {
     if ((e.target as HTMLElement).closest("button,a")) return;
@@ -131,10 +153,12 @@ export function MapaEnVivo({ puntos, alto = 300, color = "#2563eb", recorrido = 
     if (!dedos.current.has(e.pointerId)) return;
     dedos.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (dedos.current.size === 2 && pellizco.current) {
+      // Pellizco: zoom continuo hacia el punto medio entre los dos dedos.
       const [a, b] = [...dedos.current.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (d / pellizco.current > 1.35) { zoom(1); pellizco.current = d; }
-      else if (pellizco.current / d > 1.35) { zoom(-1); pellizco.current = d; }
+      const r = caja.current!.getBoundingClientRect();
+      zoomEn(Math.log2(d / pellizco.current), (a.x + b.x) / 2 - r.left - r.width / 2, (a.y + b.y) / 2 - r.top - r.height / 2);
+      pellizco.current = d;
       return;
     }
     const r = arrastre.current;
@@ -156,7 +180,7 @@ export function MapaEnVivo({ puntos, alto = 300, color = "#2563eb", recorrido = 
         {tiles.map((t) => (
           // eslint-disable-next-line @next/next/no-img-element
           <img key={t.key} alt="" draggable={false} src={`https://tile.openstreetmap.org/${z}/${((t.x % max) + max) % max}/${t.y}.png`}
-            className="pointer-events-none absolute select-none" style={{ left: t.x * TILE - x0, top: t.y * TILE - y0, width: TILE, height: TILE }} />
+            className="pointer-events-none absolute max-w-none select-none" style={{ left: t.x * T - x0, top: t.y * T - y0, width: T + 0.5, height: T + 0.5 }} />
         ))}
       </div>
       <svg className="pointer-events-none absolute inset-0 h-full w-full">
@@ -182,10 +206,11 @@ export function MapaEnVivo({ puntos, alto = 300, color = "#2563eb", recorrido = 
         const hecha = p.estado === "entregado" || p.estado === "no_entregado";
         return (
           <div key={`pd${i}`} className="absolute" style={{ left: p.x - x0, top: p.y - y0 }}>
-            <button type="button" onClick={p.onClick} title={p.etiqueta}
-              className={`absolute left-0 top-0 flex h-7 min-w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white px-1 text-xs font-extrabold text-white shadow-md ${hecha ? "opacity-60" : ""}`}
+            <button type="button" onClick={p.onClick}
+              className={`group absolute left-0 top-0 flex h-7 min-w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white px-1 text-xs font-extrabold text-white shadow-md hover:z-10 hover:scale-110 ${hecha ? "opacity-60" : ""}`}
               style={{ backgroundColor: c }}>
               {p.estado === "entregado" ? "✓" : p.estado === "no_entregado" ? "✕" : p.numero ?? "•"}
+              {p.etiqueta ? <span className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2 py-1 text-[11px] font-semibold text-white shadow-lg group-hover:block">{p.etiqueta}</span> : null}
             </button>
           </div>
         );
@@ -200,7 +225,7 @@ export function MapaEnVivo({ puntos, alto = 300, color = "#2563eb", recorrido = 
         </div>
       ) : null}
       {deliverys.map((d, i) => (
-        <div key={`d${i}`} className="absolute transition-all duration-[1500ms] ease-out" style={{ left: d.x - x0, top: d.y - y0 }}>
+        <div key={`d${i}`} className={`absolute ${animarMoto ? "transition-all duration-[1500ms] ease-out" : ""}`} style={{ left: d.x - x0, top: d.y - y0 }}>
           <div className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2">
             <span className="absolute inset-0 animate-ping rounded-full opacity-30" style={{ backgroundColor: d.color ?? color }} />
             <span className={`relative flex items-center justify-center rounded-full border-4 border-white shadow-xl ${deliverys.length > 1 ? "h-11 w-11 text-xl" : "h-14 w-14 text-2xl"}`} style={{ backgroundColor: d.color ?? color }}>🛵</span>
@@ -212,10 +237,25 @@ export function MapaEnVivo({ puntos, alto = 300, color = "#2563eb", recorrido = 
       ))}
       {/* Zoom y recentrar. */}
       <div className="absolute right-2 top-2 flex flex-col gap-1.5">
-        <button type="button" className={BOTON} onClick={() => zoom(1)} aria-label="Acercar">+</button>
-        <button type="button" className={BOTON} onClick={() => zoom(-1)} aria-label="Alejar">−</button>
+        <button type="button" className={BOTON} onClick={() => zoomEn(0.75)} aria-label="Acercar" title="Acercar">+</button>
+        <button type="button" className={BOTON} onClick={() => zoomEn(-0.75)} aria-label="Alejar" title="Alejar">−</button>
         {vista ? <button type="button" className={`${BOTON} text-base`} onClick={() => setVista(null)} aria-label="Ver todo" title="Ver todo">⤢</button> : null}
       </div>
+      {deliverys.length && (deliverys.length > 1 || paradas.length || casa) ? (
+        <div className="absolute left-2 top-2 flex flex-col gap-1.5">
+          {deliverys.map((d, i) => (
+            <button key={i} type="button" onClick={() => irA(d.lat, d.lng)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 shadow-md ring-1 ring-slate-200 active:bg-slate-100">
+              🛵 Ir a {d.etiqueta?.split(" · ")[0] ?? "delivery"}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {!vista ? (
+        <span className="pointer-events-none absolute bottom-1.5 left-1.5 rounded-lg bg-white/85 px-2 py-1 text-[11px] text-slate-600 shadow-sm">
+          Arrastrá para moverte · rueda, pellizco o +/− para acercar
+        </span>
+      ) : null}
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="absolute bottom-1.5 right-1.5 rounded bg-white/80 px-1.5 text-[10px] text-slate-500">© OpenStreetMap</a>
     </div>
   );
