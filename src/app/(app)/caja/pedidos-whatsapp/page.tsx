@@ -243,7 +243,8 @@ function columnaDe(p: PedidoMostrador): ColumnaId | null {
 const vaAReparto = (p: PedidoMostrador) => columnaDe(p) === "preparar" && p.whatsapp?.entrega === "envio" && !p.encomienda;
 
 /** Qué pasa al soltar un pedido en otra columna: la acción, o por qué no se puede. */
-function movimiento(p: PedidoMostrador, desde: ColumnaId, hacia: ColumnaId): { accion: "aprobar_pago" | "a_caja" | "a_ruta" } | { no: string } {
+function movimiento(p: PedidoMostrador, desde: ColumnaId, hacia: ColumnaId): { accion: "aprobar_pago" | "a_caja" | "a_ruta" | "a_preparar" } | { no: string } {
+  if (desde === "caja" && hacia === "preparar") return p.estado === "en_caja" ? { accion: "a_preparar" } : { no: "Ese pedido ya se cobró." };
   if ((desde === "pago" || desde === "revisar") && hacia === "preparar") return { accion: "aprobar_pago" };
   if (desde === "preparar" && hacia === "reparto" && p.encomienda) return { no: "Es una encomienda por transportadora: no va con el delivery. Marcala en Encomiendas pendientes cuando la despachen." };
   if (desde === "preparar" && hacia === "reparto") return p.whatsapp?.entrega === "envio" ? { accion: "a_ruta" } : { no: "Ese pedido es para retirar en el local: mandalo a Caja." };
@@ -422,7 +423,7 @@ export default function PedidosWhatsappPage() {
   useEffect(() => { void contarPendientes(); }, [contarPendientes, lista]);
   const paraReparto = pedidos.filter(vaAReparto);
 
-  async function mover(p: PedidoMostrador, accion: "aprobar_pago" | "a_caja") {
+  async function mover(p: PedidoMostrador, accion: "aprobar_pago" | "a_caja" | "a_preparar") {
     setOcupado(p.id);
     setAviso(null);
     try {

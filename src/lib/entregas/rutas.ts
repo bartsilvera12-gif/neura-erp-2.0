@@ -358,11 +358,19 @@ export async function crearRuta(
   return creada ? { ok: true, ruta: creada } : { ok: false, mensaje: "La ruta se creó pero no se pudo leer" };
 }
 
-/** Anula una ruta: lo que no salió vuelve a "Por preparar" (en caja); lo que iba en camino queda como no entregado. */
+/** Anula una ruta: lo que no salió vuelve a "Por preparar"; lo que iba en camino queda como no entregado. */
 export async function anularRuta(empresaId: string, rutaId: string): Promise<string | null> {
   const { data } = await db().from("entregas_rutas").select("id, estado").eq("empresa_id", empresaId).eq("id", rutaId).maybeSingle();
   if (!data) return "Ruta no encontrada";
   if ((data as { estado: string }).estado !== "activa") return "La ruta ya está cerrada";
+  // Los que no salieron vuelven a "Por preparar" (al armar la ruta habían pasado a caja): así se pueden
+  // mandar en otra ruta. Los cobrados no se tocan.
+  const { data: sinSalir } = await db().from("entregas_paradas").select("pedido_id").eq("ruta_id", rutaId).eq("estado", "asignado");
+  const ids = ((sinSalir ?? []) as { pedido_id: string }[]).map((x) => x.pedido_id);
+  if (ids.length) {
+    await db().from("pedidos_mostrador").update({ estado: "whatsapp", updated_at: new Date().toISOString() })
+      .eq("empresa_id", empresaId).eq("origen", "whatsapp").eq("estado", "en_caja").in("id", ids);
+  }
   await db().from("entregas_paradas").delete().eq("ruta_id", rutaId).eq("estado", "asignado");
   await db().from("entregas_paradas").update({ estado: "no_entregado", motivo: "Ruta anulada", updated_at: new Date().toISOString() }).eq("ruta_id", rutaId).eq("estado", "en_camino");
   await db().from("entregas_rutas").update({ estado: "anulada", updated_at: new Date().toISOString() }).eq("id", rutaId);
