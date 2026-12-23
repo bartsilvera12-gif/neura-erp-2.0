@@ -2,17 +2,30 @@
  * Resumen por día del WhatsApp de ventas — Caja › Pedidos de WhatsApp › Resumen por día.
  *   GET ?dias=30          → { dias: DiaResumen[] } (del más nuevo al más viejo)
  *   GET ?dias=30&excel=1  → .xlsx
+ *   GET ?ventas=YYYY-MM-DD → { ventas }: cada venta pagada ese día con su comprobante (link firmado)
  */
 import { withTenant } from "@/lib/api/with-tenant";
 import { ok, fail } from "@/lib/api/responses";
 import { buildXlsx, hoja, xlsxHeaders } from "@/lib/excel/xlsx";
-import { resumenPorDia } from "@/lib/bot-vendedor/resumen-diario";
+import { resumenPorDia, ventasDelDia } from "@/lib/bot-vendedor/resumen-diario";
+import { firmarAdjuntosChat } from "@/lib/conversaciones/servidor";
 
 export const dynamic = "force-dynamic";
 
 export const GET = withTenant(
   async (ctx, req) => {
     const q = new URL(req.url).searchParams;
+    const fecha = q.get("ventas");
+    if (fecha) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return fail("Fecha inválida", 400);
+      try {
+        const ventas = await ventasDelDia(ctx.empresaId, fecha, (paths) => firmarAdjuntosChat(ctx.empresaId, paths));
+        return ok({ ventas }, { headers: { "Cache-Control": "no-store" } });
+      } catch (e) {
+        console.error("[resumen whatsapp] ventas", (e as Error).message);
+        return fail("No se pudieron leer las ventas", 400);
+      }
+    }
     const n = Math.min(90, Math.max(1, Math.trunc(Number(q.get("dias")) || 30)));
     let dias;
     try {

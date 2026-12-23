@@ -5,7 +5,7 @@
  * ventas se pagaron y la conversión de cada día, con el Excel para descargar.
  */
 import { useCallback, useEffect, useState } from "react";
-import { BarChart3, Download, Loader2, X } from "lucide-react";
+import { BarChart3, Download, FileText, Loader2, X } from "lucide-react";
 import { CapaModal, ALTO_MAX_MODAL } from "@/components/CapaModal";
 import { apiFetch } from "@/lib/api/client-fetch";
 import { descargarArchivo } from "@/lib/api/client-blob";
@@ -67,6 +67,8 @@ function Grafico({ dias }: { dias: Dia[] }) {
 
 export function ResumenDiario({ onClose }: { onClose: () => void }) {
   const [n, setN] = useState(7);
+  // Día elegido en la tabla (por defecto, hoy): abajo se listan sus ventas con el comprobante.
+  const [dia, setDia] = useState<string | null>(null);
   const [dias, setDias] = useState<Dia[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bajando, setBajando] = useState(false);
@@ -95,6 +97,7 @@ export function ResumenDiario({ onClose }: { onClose: () => void }) {
   }
 
   const hoy = dias?.[0];
+  const diaSel = dia ?? hoy?.fecha ?? null;
   const tot = (dias ?? []).reduce((a, d) => ({ chats: a.chats + d.chats, ventas: a.ventas + d.ventas, monto: a.monto + d.monto }), { chats: 0, ventas: 0, monto: 0 });
 
   return (
@@ -148,7 +151,8 @@ export function ResumenDiario({ onClose }: { onClose: () => void }) {
                 </thead>
                 <tbody className="divide-y divide-slate-100 tabular-nums">
                   {dias.map((d) => (
-                    <tr key={d.fecha} className={d.chats || d.ventas ? "" : "text-slate-400"}>
+                    <tr key={d.fecha} onClick={() => setDia(d.fecha)}
+                      className={`cursor-pointer hover:bg-slate-50 ${d.chats || d.ventas ? "" : "text-slate-400"} ${diaSel === d.fecha ? "bg-[color-mix(in_srgb,var(--brand)_8%,white)]" : ""}`}>
                       <td className="px-3 py-2 font-medium capitalize">{etiquetaDia(d.fecha, true)}</td>
                       <td className="px-3 py-2 text-right">{d.chats}</td>
                       <td className="px-3 py-2 text-right">{d.nuevos}</td>
@@ -162,13 +166,90 @@ export function ResumenDiario({ onClose }: { onClose: () => void }) {
                 </tbody>
               </table>
             </div>
+            {diaSel ? <VentasDelDia fecha={diaSel} /> : null}
             <p className="text-xs text-slate-500">
-              <b>Chats</b>: conversaciones donde el cliente escribió ese día. <b>Nuevos</b>: los que escribieron por primera vez.
+              Tocá un día de la tabla para ver quién compró. <b>Chats</b>: conversaciones donde el cliente escribió ese día. <b>Nuevos</b>: los que escribieron por primera vez.
               {" "}<b>Ventas</b>: pedidos pagados ese día (comprobante verificado o aprobado a mano, o ya en caja). <b>Conversión</b>: ventas ÷ chats.
             </p>
           </>
         ) : null}
       </div>
     </CapaModal>
+  );
+}
+
+type Venta = {
+  pedido_id: string; etiqueta: string; cliente: string; telefono: string; total: number; pagado_at: string; entrega: string;
+  aprobado_a_mano: boolean; comprobante_url: string | null; comprobante_es_pdf: boolean;
+};
+
+/** Quién compró ese día, con su comprobante al lado (tocá la miniatura para verlo grande). */
+function VentasDelDia({ fecha }: { fecha: string }) {
+  const [ventas, setVentas] = useState<Venta[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [grande, setGrande] = useState<Venta | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    setVentas(null);
+    setError(null);
+    apiFetch<{ ventas: Venta[] }>(`/api/pedidos-mostrador/whatsapp/resumen?ventas=${fecha}`)
+      .then((r) => vivo && setVentas(r.ventas))
+      .catch((e) => vivo && (setError((e as Error).message), setVentas([])));
+    return () => { vivo = false; };
+  }, [fecha]);
+  const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-PY", { timeZone: "America/Asuncion", hour: "2-digit", minute: "2-digit", hour12: false });
+  const total = (ventas ?? []).reduce((a, v) => a + v.total, 0);
+  return (
+    <div className="space-y-2 rounded-xl border border-slate-200 p-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-sm font-bold capitalize text-slate-900">Ventas del {etiquetaDia(fecha, true)}</p>
+        {ventas?.length ? <p className="text-xs text-slate-500">{ventas.length} {ventas.length === 1 ? "venta" : "ventas"} · {gs(total)}</p> : null}
+      </div>
+      {error ? <p className="text-sm text-rose-700">{error}</p> : null}
+      {!ventas ? (
+        <p className="flex items-center gap-2 py-4 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Cargando…</p>
+      ) : !ventas.length ? (
+        <p className="py-3 text-sm text-slate-500">Ese día no hubo ventas pagadas.</p>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {ventas.map((v) => (
+            <li key={v.pedido_id} className="flex items-center gap-3 py-2">
+              {v.comprobante_url ? (
+                <button type="button" onClick={() => setGrande(v)} title="Ver comprobante"
+                  className="flex h-14 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200 hover:ring-[var(--brand)]">
+                  {v.comprobante_es_pdf ? <FileText className="h-5 w-5 text-slate-500" /> : (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={v.comprobante_url} alt="Comprobante" className="h-full w-full object-cover" />
+                  )}
+                </button>
+              ) : (
+                <span className="flex h-14 w-11 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-center text-[9px] leading-tight text-slate-400 ring-1 ring-slate-200">sin foto</span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-slate-900">{v.cliente} <span className="font-normal text-slate-400">· {v.etiqueta}</span></p>
+                <p className="truncate text-xs text-slate-500">{v.telefono ? `${v.telefono} · ` : ""}{v.entrega} · pagó {hora(v.pagado_at)}{v.aprobado_a_mano ? " · aprobado a mano" : ""}</p>
+              </div>
+              <span className="shrink-0 text-sm font-bold tabular-nums text-slate-900">{gs(v.total)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {grande?.comprobante_url ? (
+        <CapaModal onClose={() => setGrande(null)}>
+          <div className={`w-full max-w-lg ${ALTO_MAX_MODAL} space-y-3 overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl`} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-sm font-bold text-slate-900">Comprobante · {grande.cliente} · {grande.etiqueta} · {gs(grande.total)}</p>
+              <button type="button" onClick={() => setGrande(null)} className="rounded-full p-1 text-slate-400 hover:text-slate-700" aria-label="Cerrar"><X className="h-5 w-5" /></button>
+            </div>
+            {grande.comprobante_es_pdf ? (
+              <a href={grande.comprobante_url} target="_blank" rel="noreferrer" className={BOTON}><FileText className="h-4 w-4" /> Abrir el PDF</a>
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={grande.comprobante_url} alt="Comprobante" className="w-full rounded-xl ring-1 ring-slate-200" />
+            )}
+          </div>
+        </CapaModal>
+      ) : null}
+    </div>
   );
 }

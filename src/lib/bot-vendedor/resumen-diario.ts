@@ -76,3 +76,50 @@ export async function resumenPorDia(empresaId: string, dias = 30): Promise<DiaRe
     return { fecha, chats, nuevos: d.nuevos.size, mensajes: d.mensajes, pedidos: d.pedidos, ventas: d.ventas, monto: d.monto, conversion: chats ? d.ventas / chats : null };
   });
 }
+
+export type VentaDelDia = {
+  pedido_id: string; etiqueta: string; cliente: string; telefono: string; total: number; pagado_at: string;
+  entrega: string; aprobado_a_mano: boolean;
+  /** Link firmado al comprobante (vale 1 h); null si no mandó foto. */
+  comprobante_url: string | null; comprobante_es_pdf: boolean;
+};
+
+/** Las ventas pagadas un día (hora de Paraguay), con el comprobante de cada una para verlo. */
+export async function ventasDelDia(empresaId: string, fecha: string, firmar: (paths: string[]) => Promise<Map<string, string>>): Promise<VentaDelDia[]> {
+  const db = systemClient();
+  const desde = new Date(`${fecha}T00:00:00-03:00`);
+  const hasta = new Date(desde.getTime() + 86_400_000);
+  const cols = "id, numero, cliente_nombre, contacto_telefono, total, estado, entrega, nota, creado_at, comprobante_at, comprobante_path, comprobante_mime, comprobante_lectura";
+  // Pagado ese día: por la fecha del comprobante (o de carga si no hay); se traen 7 días antes por si se cargó antes.
+  const leer = (c: string) => db.from("pedidos_mostrador").select(c).eq("empresa_id", empresaId).eq("origen", "whatsapp").neq("estado", "anulado")
+    .gte("creado_at", new Date(desde.getTime() - 7 * 86_400_000).toISOString()).lt("creado_at", hasta.toISOString()).order("comprobante_at");
+  let { data, error } = await leer(`${cols}, encomienda`);
+  if (error) ({ data, error } = await leer(cols));
+  if (error) throw new Error(error.message);
+  type F = {
+    id: string; numero: number; cliente_nombre: string | null; contacto_telefono: string | null; total: number | string; estado: string; entrega: string | null;
+    nota: string | null; creado_at: string; comprobante_at: string | null; comprobante_path: string | null; comprobante_mime: string | null;
+    comprobante_lectura: { verificacion?: { ok?: boolean; manual?: boolean } } | null; encomienda?: { transportadora?: string; ciudad?: string } | null;
+  };
+  const dia = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Asuncion" });
+  const ventas = ((data ?? []) as unknown as F[]).filter((p) => {
+    const pagado = p.estado === "en_caja" || p.estado === "cobrado" || !!p.comprobante_lectura?.verificacion?.ok;
+    return pagado && dia(p.comprobante_at ?? p.creado_at) === fecha;
+  });
+  const urls = await firmar(ventas.map((p) => p.comprobante_path).filter((x): x is string => !!x));
+  return ventas.map((p) => {
+    const tel = (p.contacto_telefono ?? "").replace(/^595/, "0");
+    const ciudad = (p.nota ?? "").match(/Ciudad según mapa:\s*([^.(·]+)/i)?.[1]?.trim();
+    const entrega = p.encomienda
+      ? `Encomienda${p.encomienda.transportadora ? ` ${p.encomienda.transportadora}` : ""}${p.encomienda.ciudad ? ` · ${p.encomienda.ciudad}` : ""}`
+      : p.entrega === "envio" ? `Delivery${ciudad ? ` · ${ciudad}` : ""}` : "Retira";
+    return {
+      pedido_id: p.id, etiqueta: `P-${String(p.numero).padStart(4, "0")}`, cliente: p.cliente_nombre?.trim() || "Sin nombre",
+      telefono: tel.length === 10 ? `${tel.slice(0, 4)} ${tel.slice(4, 7)} ${tel.slice(7)}` : tel,
+      total: Number(p.total) || 0, pagado_at: p.comprobante_at ?? p.creado_at, entrega,
+      aprobado_a_mano: !!p.comprobante_lectura?.verificacion?.manual,
+      comprobante_url: p.comprobante_path ? urls.get(p.comprobante_path) ?? null : null,
+      comprobante_es_pdf: (p.comprobante_mime ?? "").includes("pdf"),
+    };
+  });
+}
