@@ -7,7 +7,7 @@
  *   - /ruta/<token>: una ruta suelta (links viejos).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bike, CheckCircle2, ChevronDown, Loader2, LocateFixed, MapPin, MessageCircle, Navigation, Phone, TriangleAlert, XCircle } from "lucide-react";
+import { Bike, CheckCircle2, ChevronDown, Loader2, LocateFixed, MapPin, MessageCircle, Navigation, Package, Phone, TriangleAlert, XCircle } from "lucide-react";
 
 type Parada = {
   id: string; secuencia: number; estado: "asignado" | "en_camino" | "entregado" | "no_entregado"; motivo: string | null; llego_at: string | null; etiqueta: string;
@@ -25,6 +25,8 @@ export type FuenteDelivery = { tipo: "ruta" | "repartidor"; token: string };
 const urlDe = (f: FuenteDelivery) => `/api/publico/${f.tipo}/${f.token}`;
 
 const gs = (n: number) => `Gs ${Math.round(n).toLocaleString("es-PY")}`;
+/** "PENDRIVE DE MÚSICA" → "Pendrive de música". */
+const legibleProd = (t: string) => (t === t.toUpperCase() ? t.charAt(0) + t.slice(1).toLowerCase() : t);
 const MOTIVOS = ["No estaba / no atendió", "Dirección equivocada", "Rechazó el pedido", "No llegué a tiempo"];
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -150,6 +152,11 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
   const pendientes = paradasActivas.filter((p) => p.estado === "asignado" || p.estado === "en_camino");
   const hechas = paradasActivas.filter((p) => p.estado === "entregado").length;
   const aCobrar = pendientes.reduce((a, p) => a + p.cobrar, 0);
+  // Productos a retirar del local: los de las entregas que faltan, sumados por producto.
+  const porProducto = new Map<string, number>();
+  for (const p of pendientes) for (const it of p.items) porProducto.set(it.nombre, (porProducto.get(it.nombre) ?? 0) + it.cantidad);
+  const aRetirar = [...porProducto].map(([nombre, cantidad]) => ({ nombre, cantidad })).sort((a, b) => b.cantidad - a.cantidad);
+  const totalCargar = aRetirar.reduce((a, c) => a + c.cantidad, 0);
   // Google Maps con todas las paradas que faltan (máx. 10 puntos por link).
   const conMapa = pendientes.filter((p) => p.ubicacion);
   // Punto de partida de la ruta (receta 203): sale de ahí mientras no arrancó ninguna entrega.
@@ -189,6 +196,25 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
           <Dato n={aCobrar ? gs(aCobrar).replace("Gs ", "") : "0"} t="Gs a cobrar" chico />
         </section>
 
+        {/* Lo que tiene que cargar antes de salir: los productos de las entregas que faltan, sumados. */}
+        {aRetirar.length ? (
+          <section className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/60">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-slate-500"><Package className="h-4 w-4 text-[var(--brand)]" /> Para retirar del local</h2>
+              <span className="text-xs font-semibold text-slate-500">{totalCargar} {totalCargar === 1 ? "producto" : "productos"}</span>
+            </div>
+            <ul className="mt-2 space-y-1.5">
+              {aRetirar.map((c) => (
+                <li key={c.nombre} className="flex items-center gap-3 text-sm text-slate-800">
+                  <span className="flex h-8 min-w-8 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--brand)_12%,white)] px-2 text-base font-extrabold tabular-nums text-[var(--brand)]">{c.cantidad}</span>
+                  <span className="min-w-0 flex-1 truncate">{legibleProd(c.nombre)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-[11px] text-slate-400">Suma de las {pendientes.length} {pendientes.length === 1 ? "entrega que falta" : "entregas que faltan"}.</p>
+          </section>
+        ) : null}
+
         {gps.estado === "denegado" && activas.length ? (
           <p className="rounded-2xl bg-amber-50 p-3.5 text-sm text-amber-900 ring-1 ring-amber-200">
             <b>El celular no dio permiso de ubicación.</b> En iPhone: Ajustes › Privacidad › Localización › Safari › &quot;Al usar la app&quot;. En Android: candado de la barra de direcciones › Permisos › Ubicación. Después recargá.
@@ -215,7 +241,7 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
             </div>
             {desdePartida ? (
               <p className="flex items-center gap-1.5 px-1 text-xs text-slate-500">
-                <MapPin className="h-3.5 w-3.5 text-[var(--brand)]" /> Salís de <b className="text-slate-700">{partida!.nombre}</b> · ordenado de la más cercana a la más lejana
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--brand)]" /> <span>Salís de <b className="text-slate-700">{partida!.nombre}</b> · ordenado de la más cercana a la más lejana</span>
               </p>
             ) : null}
             <TarjetaParada key={proxima.id} rutaToken={rutaDe(proxima.id)} p={proxima} activa destacada onCambio={cargar} alSalir={gps.iniciar} />

@@ -358,6 +358,36 @@ export async function crearRuta(
   return creada ? { ok: true, ruta: creada } : { ok: false, mensaje: "La ruta se creó pero no se pudo leer" };
 }
 
+/**
+ * Cambia el orden de una entrega en una ruta activa (ej. está cerca pero la quiere más tarde): "arriba" /
+ * "abajo" la intercambia con la vecina; "final" la manda al final. Solo las que todavía no salieron.
+ */
+export async function moverParada(empresaId: string, rutaId: string, pedidoId: string, a: "arriba" | "abajo" | "final"): Promise<string | null> {
+  const { data: r } = await db().from("entregas_rutas").select("estado").eq("empresa_id", empresaId).eq("id", rutaId).maybeSingle();
+  if (!r) return "Ruta no encontrada";
+  if ((r as { estado: string }).estado !== "activa") return "La ruta ya está cerrada";
+  const { data } = await db().from("entregas_paradas").select("id, pedido_id, secuencia, estado").eq("ruta_id", rutaId).order("secuencia");
+  const ps = (data ?? []) as { id: string; pedido_id: string; secuencia: number; estado: string }[];
+  const i = ps.findIndex((p) => p.pedido_id === pedidoId);
+  if (i < 0) return "Ese pedido no está en la ruta";
+  if (ps[i].estado !== "asignado") return "Esa entrega ya salió: no se puede mover";
+  const orden = [...ps];
+  if (a === "final") orden.push(orden.splice(i, 1)[0]);
+  else {
+    const j = a === "arriba" ? i - 1 : i + 1;
+    if (j < 0 || j >= orden.length) return null;
+    if (orden[j].estado !== "asignado") return "No se puede pasar adelante de una entrega que ya salió";
+    [orden[i], orden[j]] = [orden[j], orden[i]];
+  }
+  const ahora = new Date().toISOString();
+  for (let k = 0; k < orden.length; k++) {
+    if (orden[k].secuencia === k + 1) continue;
+    const { error } = await db().from("entregas_paradas").update({ secuencia: k + 1, updated_at: ahora }).eq("id", orden[k].id);
+    if (error) return "No se pudo cambiar el orden";
+  }
+  return null;
+}
+
 /** Anula una ruta: lo que no salió vuelve a "Por preparar"; lo que iba en camino queda como no entregado. */
 export async function anularRuta(empresaId: string, rutaId: string): Promise<string | null> {
   const { data } = await db().from("entregas_rutas").select("id, estado").eq("empresa_id", empresaId).eq("id", rutaId).maybeSingle();

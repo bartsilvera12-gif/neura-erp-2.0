@@ -7,7 +7,7 @@
  *   Deliverys   → alta de deliverys y el link fijo de cada uno (se manda una sola vez).
  */
 import { useEffect, useState } from "react";
-import { Bike, CheckCircle2, Copy, ExternalLink, Loader2, MapPin, MessageCircle, Pencil, Plus, RefreshCw, Route, TriangleAlert, Users, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bike, CheckCircle2, ChevronsDown, Copy, ExternalLink, Loader2, MapPin, MessageCircle, Pencil, Plus, RefreshCw, Route, TriangleAlert, Users, X } from "lucide-react";
 import { CapaModal, ALTO_MAX_MODAL } from "@/components/CapaModal";
 import { apiFetch } from "@/lib/api/client-fetch";
 import { fechaHora } from "@/lib/fecha/paraguay";
@@ -283,6 +283,19 @@ export function HojasDeRuta({ rutas, onCambio, onDeliverys }: { rutas: HojaDeRut
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [moviendo, setMoviendo] = useState<string | null>(null);
+  async function mover(r: HojaDeRuta, pedidoId: string, a: "arriba" | "abajo" | "final") {
+    setMoviendo(pedidoId);
+    setError(null);
+    try {
+      await apiFetch(`/api/pedidos-mostrador/whatsapp/rutas/${r.id}`, { method: "POST", body: JSON.stringify({ accion: "mover", pedido_id: pedidoId, a }) });
+      onCambio();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setMoviendo(null);
+    }
+  }
   async function anular(r: HojaDeRuta) {
     setBusy(true);
     setError(null);
@@ -304,6 +317,7 @@ export function HojasDeRuta({ rutas, onCambio, onDeliverys }: { rutas: HojaDeRut
         <button type="button" className={BOTON} onClick={onDeliverys}><Users className="h-4 w-4" /> Deliverys y sus links</button>
       </div>
       {!rutas.length ? <p className="rounded-2xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">Todavía no hay rutas. Mandá lo preparado a reparto.</p> : null}
+      {error && !anulando ? <p className="rounded-xl bg-rose-50 p-2.5 text-sm text-rose-700">{error}</p> : null}
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {rutas.map((r) => {
           const hechas = r.paradas.filter((p) => p.estado === "entregado").length;
@@ -325,13 +339,27 @@ export function HojasDeRuta({ rutas, onCambio, onDeliverys }: { rutas: HojaDeRut
                 </div>
                 <span className="shrink-0 text-xs font-semibold tabular-nums text-slate-600">{hechas}/{r.paradas.length} entregados</span>
               </div>
-              <div className="flex flex-wrap gap-1">
-                {r.paradas.map((p) => (
-                  <span key={p.pedido_id} title={`${p.etiqueta} · ${p.cliente}`} className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-2 py-0.5 text-[11px] text-slate-600 ring-1 ring-slate-200">
-                    <span className={`h-2 w-2 rounded-full ${PUNTO[p.estado]}`} /> {p.etiqueta}
-                  </span>
-                ))}
-              </div>
+              {/* Orden de entrega: en una ruta activa, las que no salieron se suben, bajan o mandan al final. */}
+              <ol className="space-y-1">
+                {r.paradas.map((p, i) => {
+                  const movible = r.estado === "activa" && p.estado === "asignado";
+                  const anterior = r.paradas[i - 1];
+                  return (
+                    <li key={p.pedido_id} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1 text-xs text-slate-700 ring-1 ring-slate-200">
+                      <span className="w-4 shrink-0 text-right font-bold tabular-nums text-slate-400">{i + 1}</span>
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${PUNTO[p.estado]}`} />
+                      <span className="min-w-0 flex-1 truncate"><b className="font-semibold">{p.etiqueta}</b> · {p.cliente}</span>
+                      {movible ? (
+                        <span className="flex shrink-0 items-center">
+                          <button type="button" className="rounded p-1 text-slate-500 hover:bg-white hover:text-slate-900 disabled:opacity-25" disabled={!!moviendo || i === 0 || anterior?.estado !== "asignado"} onClick={() => void mover(r, p.pedido_id, "arriba")} aria-label="Entregar antes" title="Entregar antes"><ArrowUp className="h-3.5 w-3.5" /></button>
+                          <button type="button" className="rounded p-1 text-slate-500 hover:bg-white hover:text-slate-900 disabled:opacity-25" disabled={!!moviendo || i === r.paradas.length - 1} onClick={() => void mover(r, p.pedido_id, "abajo")} aria-label="Entregar después" title="Entregar después"><ArrowDown className="h-3.5 w-3.5" /></button>
+                          <button type="button" className="rounded p-1 text-slate-500 hover:bg-white hover:text-slate-900 disabled:opacity-25" disabled={!!moviendo || i === r.paradas.length - 1} onClick={() => void mover(r, p.pedido_id, "final")} aria-label="Entregar al final" title="Entregar al final"><ChevronsDown className="h-3.5 w-3.5" /></button>
+                        </span>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ol>
               {anulando?.id === r.id ? (
                 <div className="space-y-2 rounded-xl bg-rose-50 p-2.5 text-sm text-rose-900">
                   <p>¿Anular la ruta {r.numero}? Lo que no salió vuelve a Por preparar.</p>
