@@ -1640,13 +1640,17 @@ export async function correrSeguimientos(): Promise<{ enviados: number; perdidos
     const { data: cfgs, error } = await db().from("bot_vendedor_config").select("empresa_id").eq("activo", true).eq("seguimiento_activo", true);
     if (error) return res; // sin la receta 200
     for (const { empresa_id } of (cfgs ?? []) as { empresa_id: string }[]) {
+      // Los números del equipo (los que reciben el aviso de venta, receta 205) nunca se recontactan:
+      // son pruebas internas, no clientes.
+      const { data: av } = await db().from("bot_vendedor_config").select("aviso_venta_telefonos").eq("empresa_id", empresa_id).maybeSingle();
+      const equipo = new Set(((av as { aviso_venta_telefonos?: string | null } | null)?.aviso_venta_telefonos ?? "").split(/[,;\n]/).map(telefonoAviso).filter((t): t is string => !!t));
       const { data: pros } = await db().from("crm_prospectos")
         .select("id, etapa, seg_etapa, seg_ref, seg_n, first_conversation_id")
         .eq("empresa_id", empresa_id).not("first_conversation_id", "is", null)
         .in("etapa", Object.keys(PLAN_SEGUIMIENTO)).limit(500);
       for (const p of (pros ?? []) as { id: string; etapa: keyof typeof PLAN_SEGUIMIENTO; seg_etapa: string | null; seg_ref: string | null; seg_n: number; first_conversation_id: string }[]) {
         try {
-          const hecho = await seguirProspecto(p);
+          const hecho = await seguirProspecto(p, equipo);
           if (hecho === "enviado") res.enviados += 1;
           if (hecho === "perdido") res.perdidos += 1;
         } catch (e) {
@@ -1660,10 +1664,11 @@ export async function correrSeguimientos(): Promise<{ enviados: number; perdidos
   return res;
 }
 
-async function seguirProspecto(p: { id: string; etapa: keyof typeof PLAN_SEGUIMIENTO; seg_etapa: string | null; seg_ref: string | null; seg_n: number; first_conversation_id: string }): Promise<"enviado" | "perdido" | null> {
+async function seguirProspecto(p: { id: string; etapa: keyof typeof PLAN_SEGUIMIENTO; seg_etapa: string | null; seg_ref: string | null; seg_n: number; first_conversation_id: string }, equipo: Set<string> = new Set()): Promise<"enviado" | "perdido" | null> {
   const plan = PLAN_SEGUIMIENTO[p.etapa];
   const conv = await leerConv(p.first_conversation_id);
   if (!conv?.canal?.activo) return null;
+  if (equipo.has((conv.contacto?.telefono ?? "").replace(/\D/g, ""))) return null;
   // El chat tiene que estar en manos del bot: ni tomado por una persona ni con alguien escribiendo.
   const { data: cv } = await db().from("chat_conversaciones").select("bot_atiende").eq("id", conv.id).maybeSingle();
   if (cv && (cv as { bot_atiende?: boolean }).bot_atiende === false) return null;
