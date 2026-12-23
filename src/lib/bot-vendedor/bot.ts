@@ -1263,6 +1263,65 @@ async function anotarUbicacionEnPedido(convId: string, ubicacion: string, lugar:
   await db().from("pedidos_mostrador").update({ ubicacion: ubicacion.slice(0, 200), direccion: dir.slice(0, 500) || null, updated_at: new Date().toISOString() }).eq("id", p.id);
 }
 
+/** "0981 772 872", "+595981772872" → "595981772872" (Paraguay si empieza con 0). */
+function telefonoAviso(t: string): string | null {
+  const d = t.replace(/\D/g, "");
+  const n = d.startsWith("0") ? `595${d.slice(1)}` : d;
+  return n.length >= 10 && n.length <= 15 ? n : null;
+}
+
+/**
+ * Aviso de venta confirmada (receta 205): a la campanita de los administradores del ERP y, por WhatsApp
+ * desde el número del bot, a los teléfonos de bot_vendedor_config.aviso_venta_telefonos. Nunca tira.
+ */
+export async function avisarVenta(conv: Conv, etiqueta: string, como: string): Promise<void> {
+  try {
+    const numero = Number(etiqueta.replace(/\D/g, ""));
+    const { data: ped } = await db().from("pedidos_mostrador")
+      .select("id, total, cliente_nombre, contacto_telefono, entrega, nota, items:pedido_mostrador_items(cantidad, producto_nombre)")
+      .eq("empresa_id", conv.empresa_id).eq("origen", "whatsapp").eq("numero", numero).maybeSingle();
+    const p = ped as {
+      id: string; total: number | string; cliente_nombre: string | null; contacto_telefono: string | null; entrega: string | null; nota: string | null;
+      items: { cantidad: number | string; producto_nombre: string }[] | null;
+    } | null;
+    if (!p) return;
+    const { data: e } = await db().from("pedidos_mostrador").select("encomienda").eq("id", p.id).maybeSingle();  // receta 201
+    const enc = (e as { encomienda?: { transportadora?: string; ciudad?: string } | null } | null)?.encomienda ?? null;
+    const cliente = p.cliente_nombre?.trim() || conv.contacto?.nombre || "Sin nombre";
+    const tel = (p.contacto_telefono ?? "").replace(/^595/, "0");
+    const items = (p.items ?? []).map((i) => `${Number(i.cantidad)} × ${i.producto_nombre.charAt(0)}${i.producto_nombre.slice(1).toLowerCase()}`).join(", ");
+    const ciudad = (p.nota ?? "").match(/Ciudad según mapa:\s*([^.(·]+)/i)?.[1]?.trim() ?? "";
+    const entrega = enc
+      ? `📦 Encomienda${enc.transportadora ? ` · ${enc.transportadora}` : ""}${enc.ciudad ? ` · ${enc.ciudad}` : ""}`
+      : p.entrega === "envio" ? `🛵 Delivery${ciudad ? ` · ${ciudad}` : ""}` : "🏪 Retira";
+    const titulo = `Venta confirmada: ${etiqueta} · ${gs(Number(p.total))}`;
+    const cuerpo = `${cliente}${tel ? ` · ${tel}` : ""} · ${entrega.replace(/^\S+\s/, "")} · ${como}`;
+
+    // Campanita: a los administradores activos.
+    const { data: admins } = await db().from("usuarios").select("id").eq("empresa_id", conv.empresa_id).eq("activo", true).eq("rol", "ADMIN");
+    const filas = ((admins ?? []) as { id: string }[]).map((u) => ({
+      empresa_id: conv.empresa_id, usuario_id: u.id, tipo: "venta", bandeja: "general", titulo: `🎉 ${titulo}`.slice(0, 200), cuerpo: cuerpo.slice(0, 500), url: "/caja/pedidos-whatsapp",
+    }));
+    if (filas.length) {
+      const { error } = await db().from("usuario_notificaciones").insert(filas);
+      if (error) console.error("[bot-vendedor] aviso de venta (campanita)", error.message);
+    }
+
+    // WhatsApp desde el número del bot (sin guardarlo como chat).
+    const { data: cfg, error: eCfg } = await db().from("bot_vendedor_config").select("aviso_venta_telefonos").eq("empresa_id", conv.empresa_id).maybeSingle();
+    if (eCfg || !conv.canal) return;  // sin la receta 205 no hay a quién mandar
+    const tels = ((cfg as { aviso_venta_telefonos?: string | null } | null)?.aviso_venta_telefonos ?? "").split(/[,;\n]/).map(telefonoAviso).filter((t): t is string => !!t);
+    if (!tels.length) return;
+    const texto = [`🎉 *Venta confirmada* · ${etiqueta}`, `👤 ${cliente}${tel ? ` · ${tel}` : ""}`, `💰 ${gs(Number(p.total))}${items ? ` (${items})` : ""}`, entrega, `✅ ${como.charAt(0).toUpperCase()}${como.slice(1)}`].join("\n");
+    const c = conectorPara(conv.canal.proveedor);
+    for (const t of tels) {
+      await c.enviarTexto({ canal: conv.canal, telefono: t, externoContacto: null }, texto).catch((err) => console.error("[bot-vendedor] aviso de venta (WhatsApp)", (err as Error).message));
+    }
+  } catch (err) {
+    console.error("[bot-vendedor] aviso de venta", (err as Error).message);
+  }
+}
+
 async function cerrarPorVenta(conv: Conv, etiqueta: string, como: string): Promise<void> {
   // Embudo del CRM: pagó → Cerrado (antes de la nota de cierre, que arranca una charla nueva).
   await moverEnEmbudo(conv, "CERRADO", null, null, `Pedido ${etiqueta}: ${como}`);
@@ -1282,6 +1341,7 @@ async function cerrarPorVenta(conv: Conv, etiqueta: string, como: string): Promi
   } catch (e) {
     console.error("[bot-vendedor] cerrar por venta", (e as Error).message);
   }
+  await avisarVenta(conv, etiqueta, como);
 }
 
 /**
