@@ -629,6 +629,8 @@ export async function marcarParada(
     : { estado: "no_entregado", motivo: motivo!.trim().slice(0, 200) };
   const { error } = await db().from("entregas_paradas").update({ ...cambio, updated_at: ahora }).eq("id", p.id).eq("estado", p.estado);
   if (error) return "No se pudo guardar";
+  // No se entregó: el pedido vuelve a "Por preparar" ya (si se quedara en caja, al otro día figura vencido).
+  if (accion === "no_entregado") await volverAPreparar(ruta.empresa_id, paradaId);
 
   const { data: quedan } = await db().from("entregas_paradas").select("id").eq("ruta_id", ruta.id).in("estado", ["asignado", "en_camino"]).limit(1);
   if (!(quedan ?? []).length) await db().from("entregas_rutas").update({ estado: "finalizada", finalizada_at: ahora, updated_at: ahora }).eq("id", ruta.id);
@@ -642,6 +644,15 @@ export async function marcarParada(
     await avisarAlCliente(p.pedido?.conversacion_id, `✅ Tu pedido *${etiqueta}* fue entregado. Gracias por tu compra${ruta.tienda ? ` en ${ruta.tienda}` : ""}! 🙌`);
   }
   return null;
+}
+
+/** El pedido de una entrega que no salió bien vuelve a "Por preparar" (de caja a whatsapp), para otra ruta. */
+async function volverAPreparar(empresaId: string, paradaId: string): Promise<void> {
+  const { data } = await db().from("entregas_paradas").select("pedido_id").eq("id", paradaId).maybeSingle();
+  const pid = (data as { pedido_id?: string } | null)?.pedido_id;
+  if (!pid) return;
+  await db().from("pedidos_mostrador").update({ estado: "whatsapp", updated_at: new Date().toISOString() })
+    .eq("empresa_id", empresaId).eq("id", pid).eq("origen", "whatsapp").eq("estado", "en_caja");
 }
 
 /** Marca de una entrega pospuesta: el motivo empieza así mientras sigue asignada. */
@@ -664,6 +675,7 @@ export async function cerrarMasTardeVencidas(): Promise<number> {
   const ahora = new Date().toISOString();
   for (const f of vencidas) {
     await db().from("entregas_paradas").update({ estado: "no_entregado", motivo: "El cliente pidió más tarde y no respondió", updated_at: ahora }).eq("id", f.id).eq("estado", "asignado");
+    await volverAPreparar(f.empresa_id, f.id);
     const { data: quedan } = await db().from("entregas_paradas").select("id").eq("ruta_id", f.ruta_id).in("estado", ["asignado", "en_camino"]).limit(1);
     if (!(quedan ?? []).length) await db().from("entregas_rutas").update({ estado: "finalizada", finalizada_at: ahora, updated_at: ahora }).eq("id", f.ruta_id);
     const { data: admins } = await db().from("usuarios").select("id").eq("empresa_id", f.empresa_id).eq("activo", true).eq("rol", "ADMIN");

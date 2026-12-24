@@ -225,8 +225,11 @@ const COLUMNAS: { id: ColumnaId; titulo: string; ayuda: string; color: string }[
 
 /** En qué columna va un pedido (null = anulado o vencido: van aparte). */
 function columnaDe(p: PedidoMostrador): ColumnaId | null {
-  if (p.estado === "anulado" || p.estado === "vencido") return null;
+  if (p.estado === "anulado") return null;
   const e = p.entrega_ruta;
+  // "Vencido" es de los pedidos de mostrador (quedó en caja de un día para otro): uno de WhatsApp que ya
+  // pasó por el delivery sigue en su columna (entregado, o a Por preparar si no se entregó).
+  if (p.estado === "vencido") return e?.estado === "entregado" ? "entregado" : e?.estado === "no_entregado" ? "preparar" : null;
   if (e && (e.estado === "asignado" || e.estado === "en_camino")) return "reparto";
   if (e?.estado === "entregado") return "entregado";
   if (p.estado === "whatsapp") {
@@ -478,7 +481,7 @@ export default function PedidosWhatsappPage() {
         subtitulo="Los toma el bot vendedor y avanzan solos cuando llega el pago. Lo preparado con envío se manda a la hoja de ruta del delivery; tocalos para ver el detalle."
         volver={{ href: "/caja/panel", label: "Caja" }}
         acciones={
-          <div className="flex flex-wrap gap-2 max-sm:w-full">
+          <div className="flex flex-wrap gap-2 max-sm:w-full sm:justify-end">
             <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => void cargar()}><RotateCw className="h-4 w-4" /> Actualizar</button>
             <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => setVerResumen(true)}><BarChart3 className="h-4 w-4" /> Resumen por día</button>
             <Link href="/caja/deliverys" className={`${BOTON} max-sm:flex-1`}><MapPin className="h-4 w-4" /> Deliverys en vivo</Link>
