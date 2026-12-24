@@ -706,7 +706,12 @@ export async function guardarUbicacion(tk: string, lat: number, lng: number, pre
 }
 
 // ── Público: la página fija del delivery ─────────────────────────────────────
-export type PaginaRepartidor = { nombre: string; tienda: string; rutas: RutaPublica[] };
+export type Ganancia = { monto: number; entregas: number };
+export type PaginaRepartidor = {
+  nombre: string; tienda: string; rutas: RutaPublica[];
+  /** Lo que ganó con los envíos de lo que entregó: hoy, esta semana (desde el lunes), este mes y en total. */
+  ganancias?: { hoy: Ganancia; semana: Ganancia; mes: Ganancia; total: Ganancia };
+};
 
 async function repartidorPorToken(tk: string): Promise<{ id: string; empresa_id: string; nombre: string } | null> {
   if (!TOKEN_ENTREGA_RE.test(tk)) return null;
@@ -726,7 +731,39 @@ export async function paginaRepartidor(tk: string): Promise<PaginaRepartidor | n
   const rutas = (await Promise.all(((data ?? []) as { token: string }[]).map((r) => rutaPorToken(r.token))))
     .filter((r): r is NonNullable<typeof r> => !!r)
     .map(({ id: _i, empresa_id: _e, repartidor_id: _r, ...pub }) => pub);
-  return { nombre: rep.nombre, tienda: await nombreTienda(rep.empresa_id), rutas };
+  return { nombre: rep.nombre, tienda: await nombreTienda(rep.empresa_id), rutas, ganancias: await gananciasRepartidor(rep.id) };
+}
+
+/** Lo ganado por un delivery con los envíos de sus entregas (el envío lo paga el cliente al recibir). */
+async function gananciasRepartidor(repartidorId: string): Promise<NonNullable<PaginaRepartidor["ganancias"]>> {
+  const vacio = () => ({ monto: 0, entregas: 0 });
+  const g = { hoy: vacio(), semana: vacio(), mes: vacio(), total: vacio() };
+  const { data: rs } = await db().from("entregas_rutas").select("id").eq("repartidor_id", repartidorId).neq("estado", "anulada").limit(2000);
+  const ids = ((rs ?? []) as { id: string }[]).map((r) => r.id);
+  if (!ids.length) return g;
+  const filas: { entregado_at: string | null; pedido: { nota: string | null } | null }[] = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data } = await db().from("entregas_paradas").select("entregado_at, pedido:pedidos_mostrador!pedido_id(nota)")
+      .in("ruta_id", ids.slice(i, i + 200)).eq("estado", "entregado").limit(5000);
+    filas.push(...((data ?? []) as unknown as typeof filas));
+  }
+  const dia = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Asuncion" });
+  const hoy = dia(new Date().toISOString());
+  const d = new Date(`${hoy}T12:00:00-03:00`);
+  const lunes = dia(new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86_400_000).toISOString());
+  const mes = `${hoy.slice(0, 8)}01`;
+  for (const f of filas) {
+    const e = envioDeNota(f.pedido?.nota);
+    const monto = e && !e.gratis ? e.monto ?? 0 : 0;
+    const sumar = (x: Ganancia) => { x.monto += monto; x.entregas += 1; };
+    sumar(g.total);
+    if (!f.entregado_at) continue;
+    const de = dia(f.entregado_at);
+    if (de >= mes) sumar(g.mes);
+    if (de >= lunes) sumar(g.semana);
+    if (de === hoy) sumar(g.hoy);
+  }
+  return g;
 }
 
 // ── Panel de control de deliverys (Caja › Deliverys en vivo) ─────────────────

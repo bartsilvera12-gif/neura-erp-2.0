@@ -25,7 +25,8 @@ type Ruta = {
   partida?: { nombre: string; ubicacion: [number, number] } | null;
   comentario?: string | null;
 };
-type Pagina = { nombre: string; tienda: string; rutas: Ruta[] };
+type Ganancia = { monto: number; entregas: number };
+type Pagina = { nombre: string; tienda: string; rutas: Ruta[]; ganancias?: { hoy: Ganancia; semana: Ganancia; mes: Ganancia; total: Ganancia } };
 export type FuenteDelivery = { tipo: "ruta" | "repartidor"; token: string };
 const urlDe = (f: FuenteDelivery) => `/api/publico/${f.tipo}/${f.token}`;
 
@@ -220,18 +221,9 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
           <Dato n={aCobrar ? gs(aCobrar).replace("Gs ", "") : "0"} t="Gs a cobrar" chico />
         </section>
 
-        {/* Lo que lleva ganado hoy con los envíos. */}
-        {ganado || porGanar ? (
-          <section className="flex items-center gap-3 rounded-3xl bg-emerald-600 p-4 text-white shadow-md shadow-emerald-600/20">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-2xl">💰</span>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-white/80">Ganaste hoy</p>
-              <p className="text-2xl font-extrabold tabular-nums leading-tight">{gs(ganado)}</p>
-              <p className="text-xs text-white/80">
-                {entregadasHoy} {entregadasHoy === 1 ? "entrega" : "entregas"}{porGanar ? ` · faltan ${gs(porGanar)} en las pendientes` : ""}
-              </p>
-            </div>
-          </section>
+        {/* Lo ganado con los envíos: hoy (con lo que falta), la semana, el mes o el total. */}
+        {ganado || porGanar || pag.ganancias?.total.monto ? (
+          <Ganancias ganado={ganado} entregadasHoy={entregadasHoy} porGanar={porGanar} ganancias={pag.ganancias} />
         ) : null}
 
         {/* Comentarios de la tienda para la ruta (receta 204). */}
@@ -351,6 +343,41 @@ function RutaSiguiente({ r }: { r: Ruta }) {
             </li>
           ))}
         </ol>
+      ) : null}
+    </section>
+  );
+}
+
+/** "Ganaste": hoy (con lo que falta en las pendientes), esta semana, este mes o en total. */
+function Ganancias({ ganado, entregadasHoy, porGanar, ganancias }: {
+  ganado: number; entregadasHoy: number; porGanar: number;
+  ganancias?: { hoy: Ganancia; semana: Ganancia; mes: Ganancia; total: Ganancia };
+}) {
+  const [periodo, setPeriodo] = useState<"hoy" | "semana" | "mes" | "total">("hoy");
+  // Hoy se calcula en vivo con lo que ve en pantalla; el resto viene del servidor (todo su historial).
+  const dato = periodo === "hoy" ? { monto: ganado, entregas: entregadasHoy } : ganancias?.[periodo] ?? { monto: 0, entregas: 0 };
+  const TITULO = { hoy: "Ganaste hoy", semana: "Ganaste esta semana", mes: "Ganaste este mes", total: "Ganaste en total" } as const;
+  return (
+    <section className="rounded-3xl bg-emerald-600 p-4 text-white shadow-md shadow-emerald-600/20">
+      <div className="flex items-center gap-3">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-2xl">💰</span>
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-white/80">{TITULO[periodo]}</p>
+          <p className="text-2xl font-extrabold tabular-nums leading-tight">{gs(dato.monto)}</p>
+          <p className="text-xs text-white/80">
+            {dato.entregas} {dato.entregas === 1 ? "entrega" : "entregas"}{periodo === "hoy" && porGanar ? ` · faltan ${gs(porGanar)} en las pendientes` : ""}
+          </p>
+        </div>
+      </div>
+      {ganancias ? (
+        <div className="mt-3 grid grid-cols-4 gap-1 rounded-2xl bg-white/15 p-1">
+          {(["hoy", "semana", "mes", "total"] as const).map((k) => (
+            <button key={k} type="button" onClick={() => setPeriodo(k)}
+              className={`rounded-xl py-1.5 text-xs font-bold transition ${periodo === k ? "bg-white text-emerald-700 shadow" : "text-white/90"}`}>
+              {k === "hoy" ? "Hoy" : k === "semana" ? "Semana" : k === "mes" ? "Mes" : "Total"}
+            </button>
+          ))}
+        </div>
       ) : null}
     </section>
   );
