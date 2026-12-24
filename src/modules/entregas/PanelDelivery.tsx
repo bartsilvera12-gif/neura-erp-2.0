@@ -305,12 +305,19 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
 
         {siguientes.map((r) => <RutaSiguiente key={r.token} r={r} />)}
 
-        {cerradas.length || terminadas.length ? (
+        {/* Lo hecho en la ruta actual; las rutas anteriores, cada una aparte y cerrada. */}
+        {cerradas.length ? (
           <section className="space-y-2">
-            <h2 className="px-1 text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Hechas hoy</h2>
-            {[...cerradas, ...terminadas.flatMap((r) => r.paradas)].map((p) => (
+            <h2 className="px-1 text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Hechas en esta ruta{actual ? ` (ruta ${actual.numero})` : ""}</h2>
+            {cerradas.map((p) => (
               <TarjetaParada key={p.id} rutaToken={rutaDe(p.id)} p={p} activa={false} onCambio={cargar} alSalir={gps.iniciar} />
             ))}
+          </section>
+        ) : null}
+        {terminadas.length ? (
+          <section className="space-y-2">
+            <h2 className="px-1 text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Rutas anteriores</h2>
+            {[...terminadas].reverse().map((r) => <RutaAnterior key={r.token} r={r} />)}
           </section>
         ) : null}
       </main>
@@ -346,6 +353,38 @@ function RutaSiguiente({ r }: { r: Ruta }) {
         </ol>
       ) : null}
     </section>
+  );
+}
+
+/** Una ruta ya terminada: cerrada, con su número, fecha y resultado; se abre para ver cada entrega. */
+function RutaAnterior({ r }: { r: Ruta }) {
+  const [abierta, setAbierta] = useState(false);
+  const ok = r.paradas.filter((p) => p.estado === "entregado").length;
+  const no = r.paradas.filter((p) => p.estado === "no_entregado").length;
+  const dia = new Date(r.creado_at).toLocaleDateString("es-PY", { timeZone: "America/Asuncion", day: "2-digit", month: "2-digit" });
+  const hoy = new Date().toLocaleDateString("es-PY", { timeZone: "America/Asuncion", day: "2-digit", month: "2-digit" });
+  return (
+    <div className="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-200/60">
+      <button type="button" className="flex w-full items-center gap-3 p-4 text-left" onClick={() => setAbierta((v) => !v)} aria-expanded={abierta}>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600"><CheckCircle2 className="h-5 w-5" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-extrabold text-slate-900">Ruta {r.numero} · {dia === hoy ? "hoy" : dia}</span>
+          <span className="block text-xs text-slate-500">{ok} {ok === 1 ? "entregada" : "entregadas"}{no ? ` · ${no} no ${no === 1 ? "entregada" : "entregadas"}` : ""}</span>
+        </span>
+        <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition ${abierta ? "rotate-180" : ""}`} />
+      </button>
+      {abierta ? (
+        <ol className="space-y-1.5 border-t border-slate-100 px-4 py-3">
+          {r.paradas.map((p) => (
+            <li key={p.id} className="flex items-center gap-2 text-sm">
+              {p.estado === "entregado" ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" /> : p.estado === "no_entregado" ? <XCircle className="h-4 w-4 shrink-0 text-rose-600" /> : <span className="h-4 w-4 shrink-0" />}
+              <span className="min-w-0 flex-1 truncate text-slate-800"><b className="font-semibold">{p.cliente}</b> <span className="text-slate-400">· {p.etiqueta}</span></span>
+              {p.estado === "no_entregado" && p.motivo ? <span className="max-w-[45%] shrink-0 truncate text-xs text-rose-700">{p.motivo}</span> : null}
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </div>
   );
 }
 
