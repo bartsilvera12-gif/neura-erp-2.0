@@ -713,6 +713,17 @@ export type PaginaRepartidor = {
   ganancias?: { hoy: Ganancia; semana: Ganancia; mes: Ganancia; total: Ganancia };
 };
 
+/** La página fija del delivery de una ruta (/delivery/<token>), o null si la ruta no tiene delivery con página. */
+export async function tokenDeliveryDeRuta(tk: string): Promise<string | null> {
+  if (!TOKEN_ENTREGA_RE.test(tk)) return null;
+  const { data } = await db().from("entregas_rutas").select("repartidor_id").eq("token", tk).maybeSingle();
+  const rid = (data as { repartidor_id?: string | null } | null)?.repartidor_id;
+  if (!rid) return null;
+  const { data: r } = await db().from("entregas_repartidores").select("token, activo").eq("id", rid).maybeSingle();
+  const rep = r as { token: string; activo: boolean } | null;
+  return rep?.activo ? rep.token : null;
+}
+
 async function repartidorPorToken(tk: string): Promise<{ id: string; empresa_id: string; nombre: string } | null> {
   if (!TOKEN_ENTREGA_RE.test(tk)) return null;
   const { data } = await db().from("entregas_repartidores").select("id, empresa_id, nombre, activo").eq("token", tk).maybeSingle();
@@ -792,9 +803,9 @@ export async function panelDeliverys(empresaId: string, base: string): Promise<D
   // La posición más nueva: la de la ruta o la del delivery (página fija).
   const repIds = [...new Set(rutas.map((r) => r.repartidor_id).filter((x): x is string => !!x))];
   const { data: reps } = repIds.length
-    ? await db().from("entregas_repartidores").select("id, telefono, ubic_lat, ubic_lng, ubic_precision, ubic_at").in("id", repIds)
+    ? await db().from("entregas_repartidores").select("id, token, telefono, ubic_lat, ubic_lng, ubic_precision, ubic_at").in("id", repIds)
     : { data: [] };
-  const porRep = new Map(((reps ?? []) as { id: string; telefono: string | null; ubic_lat: number | null; ubic_lng: number | null; ubic_precision: number | null; ubic_at: string | null }[]).map((x) => [x.id, x]));
+  const porRep = new Map(((reps ?? []) as { id: string; token: string; telefono: string | null; ubic_lat: number | null; ubic_lng: number | null; ubic_precision: number | null; ubic_at: string | null }[]).map((x) => [x.id, x]));
   const salida: DeliveryEnVivo[] = [];
   for (const r of rutas) {
     const pub = await rutaPorToken(r.token);
@@ -806,7 +817,7 @@ export async function panelDeliverys(empresaId: string, base: string): Promise<D
     ].filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     salida.push({
       ruta_id: r.id, numero: r.numero, repartidor: r.repartidor, telefono: r.repartidor_telefono ?? rep?.telefono ?? null, estado: r.estado,
-      creado_at: r.creado_at, creado_por: r.creado_por_nombre, link: `${base}/ruta/${r.token}`, comentario: pub.comentario,
+      creado_at: r.creado_at, creado_por: r.creado_por_nombre, link: rep?.token ? `${base}/delivery/${rep.token}` : `${base}/ruta/${r.token}`, comentario: pub.comentario,
       ubicacion: cand[0] ?? null, partida: pub.partida, paradas: pub.paradas,
     });
   }

@@ -63,8 +63,7 @@ export function EncabezadoPagina({ kicker, titulo, subtitulo, acciones, volver, 
         )}
         {subtitulo ? <p className="mt-1 max-w-3xl text-[13px] text-slate-500 max-md:hidden sm:text-sm">{subtitulo}</p> : null}
       </div>
-      {/* Con muchos botones, que bajen a otra línea en vez de salirse de la pantalla. */}
-      {acciones ? <div className="min-w-0 sm:max-w-[72%] sm:shrink-0">{acciones}</div> : null}
+      {acciones ? <div className="min-w-0 sm:shrink-0">{acciones}</div> : null}
     </header>
   );
 }

@@ -38,7 +38,9 @@ export const GET = withTenant(
       for (const p of lista.pedidos) p.encomienda = porId.get(p.id) ?? null;
     }
     const base = urlBase(req);
-    const conLink = rutas.map(({ token, ...r }) => ({ ...r, link: `${base}/ruta/${token}` }));
+    // Una sola página por delivery: el link de la ruta abre la página fija de su delivery.
+    const tokenRep = new Map(repartidores.filter((x) => x.activo).map((x) => [x.id, x.token]));
+    const conLink = rutas.map(({ token, ...r }) => ({ ...r, link: r.repartidor_id && tokenRep.has(r.repartidor_id) ? `${base}/delivery/${tokenRep.get(r.repartidor_id)}` : `${base}/ruta/${token}` }));
     const deliverys = repartidores.map(({ token, ...r }) => ({ ...r, link: `${base}/delivery/${token}` }));
     return ok({ ...lista, rutas: conLink, repartidores: deliverys }, { headers: { "Cache-Control": "no-store" } });
   },

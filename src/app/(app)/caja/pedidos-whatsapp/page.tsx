@@ -211,6 +211,9 @@ function TarjetaPedido({ p, onCambio, linkRuta }: { p: PedidoMostrador; onCambio
 /** "-25.34157943725586,-57.575164794921875" → "-25.34158, -57.57516": la ubicación de WhatsApp no desborda la tarjeta. */
 const coordenadasCortas = (t: string) => t.replace(/(-?\d{1,3}\.\d{5})\d+\s*,\s*(-?\d{1,3}\.\d{5})\d+/g, "$1, $2");
 
+/** Botón liviano de la barra de arriba (consultas). */
+const CHIP_BARRA = "inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-slate-700 hover:bg-slate-100 max-sm:flex-1 max-sm:justify-center";
+
 // ── Kanban ───────────────────────────────────────────────────────────────────
 type ColumnaId = "pago" | "revisar" | "preparar" | "encomiendas" | "reparto" | "entregado" | "caja";
 const COLUMNAS: { id: ColumnaId; titulo: string; ayuda: string; color: string }[] = [
@@ -480,26 +483,27 @@ export default function PedidosWhatsappPage() {
         titulo="Pedidos de WhatsApp"
         subtitulo="Los toma el bot vendedor y avanzan solos cuando llega el pago. Lo preparado con envío se manda a la hoja de ruta del delivery; tocalos para ver el detalle."
         volver={{ href: "/caja/panel", label: "Caja" }}
-        acciones={
-          <div className="flex flex-wrap gap-2 max-sm:w-full sm:justify-end">
-            <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => void cargar()}><RotateCw className="h-4 w-4" /> Actualizar</button>
-            <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => setVerResumen(true)}><BarChart3 className="h-4 w-4" /> Resumen por día</button>
-            <Link href="/caja/deliverys" className={`${BOTON} max-sm:flex-1`}><MapPin className="h-4 w-4" /> Deliverys en vivo</Link>
-            <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => setVerEncomiendas("pendientes")}>
-              <Package className="h-4 w-4" /> Encomiendas pendientes{nPendientes ? <span className="rounded-full bg-amber-100 px-1.5 text-xs font-bold text-amber-800">{nPendientes}</span> : null}
-            </button>
-            <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => setVerEncomiendas("dia")}><Package className="h-4 w-4" /> Encomiendas del día</button>
-            {lista?.rutas?.length ? (
-              <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => document.getElementById("hojas-de-ruta")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
-                <Route className="h-4 w-4" /> Hojas de ruta ({lista.rutas.length})
-              </button>
-            ) : null}
-            <button type="button" className={`${BOTON_PRIMARIO} max-sm:flex-1`} disabled={!paraReparto.length} onClick={() => setArmarRuta(paraReparto.map((p) => p.id))}>
-              <Route className="h-4 w-4" /> Mandar a reparto{paraReparto.length ? ` (${paraReparto.length})` : ""}
-            </button>
-          </div>
-        }
       />
+      {/* Barra a todo el ancho: consultas a la izquierda, Actualizar y Mandar a reparto a la derecha. */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+        <button type="button" className={`${CHIP_BARRA}`} onClick={() => setVerResumen(true)}><BarChart3 className="h-4 w-4" /> Resumen por día</button>
+        <Link href="/caja/deliverys" className={CHIP_BARRA}><MapPin className="h-4 w-4" /> Deliverys en vivo</Link>
+        <button type="button" className={CHIP_BARRA} onClick={() => setVerEncomiendas("pendientes")}>
+          <Package className="h-4 w-4" /> Encomiendas pendientes{nPendientes ? <span className="rounded-full bg-amber-100 px-1.5 text-xs font-bold text-amber-800">{nPendientes}</span> : null}
+        </button>
+        <button type="button" className={CHIP_BARRA} onClick={() => setVerEncomiendas("dia")}><Package className="h-4 w-4" /> Encomiendas del día</button>
+        {lista?.rutas?.length ? (
+          <button type="button" className={CHIP_BARRA} onClick={() => document.getElementById("hojas-de-ruta")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+            <Route className="h-4 w-4" /> Hojas de ruta ({lista.rutas.length})
+          </button>
+        ) : null}
+        <div className="ml-auto flex items-center gap-2 max-sm:w-full">
+          <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => void cargar()} title="Actualizar"><RotateCw className="h-4 w-4" /> <span className="lg:sr-only">Actualizar</span></button>
+          <button type="button" className={`${BOTON_PRIMARIO} max-sm:flex-1`} disabled={!paraReparto.length} onClick={() => setArmarRuta(paraReparto.map((p) => p.id))}>
+            <Route className="h-4 w-4" /> Mandar a reparto{paraReparto.length ? ` (${paraReparto.length})` : ""}
+          </button>
+        </div>
+      </div>
       {error ? <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : null}
       {!lista && !error ? <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" /> : null}
       {lista ? (
@@ -522,7 +526,7 @@ export default function PedidosWhatsappPage() {
               {arrastrando ? <TarjetaChica p={arrastrando} color={COLUMNAS.find((c) => c.id === desde)?.color ?? "#94a3b8"} enOverlay /> : null}
             </DragOverlay>
           </DndContext>
-          <p className="text-xs text-slate-500">Arrastrá un pedido a la columna siguiente: a <b>Por preparar</b> para aprobar el pago a mano, a <b>En reparto</b> para sumarlo a una hoja de ruta, o a <b>Caja</b> si retira en el local. Tocalo para ver el detalle.</p>
+          <p className="text-xs text-slate-500">Arrastrá un pedido a la columna siguiente: a <b>Por preparar</b> para aprobar el pago a mano, a <b>En reparto</b> para sumarlo a una hoja de ruta, y una encomienda a <b>Entregados</b> cuando la despachás. Tocalo para ver el detalle.</p>
           <HojasDeRuta rutas={lista.rutas ?? []} onCambio={() => void cargar()} onDeliverys={() => setVerDeliverys(true)} />
           {verResumen ? <ResumenDiario onClose={() => setVerResumen(false)} /> : null}
           {verEncomiendas ? <Encomiendas pendientes={verEncomiendas === "pendientes"} onClose={() => setVerEncomiendas(null)} onCambio={() => void contarPendientes()} /> : null}
