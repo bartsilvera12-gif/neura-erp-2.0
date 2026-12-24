@@ -11,7 +11,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { permitirIp } from "../../mesas/limite";
 import { urlBase } from "@/lib/usuarios/cuentas";
-import { TOKEN_ENTREGA_RE, guardarUbicacion, marcarParada, rutaPorToken } from "@/lib/entregas/rutas";
+import { TOKEN_ENTREGA_RE, gananciasRepartidor, guardarUbicacion, marcarParada, rutaPorToken } from "@/lib/entregas/rutas";
 
 export const dynamic = "force-dynamic";
 const SIN_CACHE = { "Cache-Control": "no-store" };
@@ -29,8 +29,10 @@ export async function GET(req: NextRequest) {
   if (!permitirIp(`ruta:${ip(req)}`, 120, 60_000)) return error("Demasiados pedidos, probá en un momento", 429);
   const ruta = await rutaPorToken(token);
   if (!ruta) return error("Ruta no encontrada", 404);
-  const { id: _id, empresa_id: _e, repartidor_id: _r, ...publica } = ruta;
-  return NextResponse.json({ ok: true, data: publica }, { headers: SIN_CACHE });
+  const { id: _id, empresa_id: _e, repartidor_id: repId, ...publica } = ruta;
+  // Lo ganado por el delivery (hoy, semana, mes, total), también desde el link de una sola ruta.
+  const ganancias = repId ? await gananciasRepartidor(repId).catch(() => undefined) : undefined;
+  return NextResponse.json({ ok: true, data: { ...publica, ganancias } }, { headers: SIN_CACHE });
 }
 
 const marca = z.object({ parada: z.string().uuid(), motivo: z.string().trim().max(200).nullish() });

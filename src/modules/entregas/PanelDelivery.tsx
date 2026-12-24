@@ -125,8 +125,8 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
   const cargar = useCallback(async () => {
     try {
       if (fuente.tipo === "ruta") {
-        const r = await api<Ruta>(urlDe(fuente));
-        setPag({ nombre: r.repartidor, tienda: r.tienda, rutas: [{ ...r, token: fuente.token }] });
+        const { ganancias, ...r } = await api<Ruta & { ganancias?: Pagina["ganancias"] }>(urlDe(fuente));
+        setPag({ nombre: r.repartidor, tienda: r.tienda, rutas: [{ ...r, token: fuente.token }], ganancias });
       } else {
         setPag(await api<Pagina>(urlDe(fuente)));
       }

@@ -735,7 +735,7 @@ export async function paginaRepartidor(tk: string): Promise<PaginaRepartidor | n
 }
 
 /** Lo ganado por un delivery con los envíos de sus entregas (el envío lo paga el cliente al recibir). */
-async function gananciasRepartidor(repartidorId: string): Promise<NonNullable<PaginaRepartidor["ganancias"]>> {
+export async function gananciasRepartidor(repartidorId: string): Promise<NonNullable<PaginaRepartidor["ganancias"]>> {
   const vacio = () => ({ monto: 0, entregas: 0 });
   const g = { hoy: vacio(), semana: vacio(), mes: vacio(), total: vacio() };
   const { data: rs } = await db().from("entregas_rutas").select("id").eq("repartidor_id", repartidorId).neq("estado", "anulada").limit(2000);
