@@ -838,7 +838,14 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
       let q = db().from("pedidos_mostrador").select("id, numero, nota, direccion").eq("conversacion_id", conv.id).eq("origen", "whatsapp")
         .in("estado", ["whatsapp", "en_caja"]).order("creado_at", { ascending: false }).limit(1);
       if (fin) q = q.gt("creado_at", fin);
-      const { data: ult } = await q;
+      let { data: ult } = await q;
+      // La venta ya se cerró (pagó) y la ubicación o los datos llegan después: el pedido es de la charla
+      // anterior. Se toma el último de los últimos 3 días que todavía no salió (pasó: Dario P-0025, 24/12).
+      if (!ult?.length && fin) {
+        ({ data: ult } = await db().from("pedidos_mostrador").select("id, numero, nota, direccion").eq("conversacion_id", conv.id).eq("origen", "whatsapp")
+          .in("estado", ["whatsapp", "en_caja"]).gte("creado_at", new Date(Date.now() - 3 * 86_400_000).toISOString())
+          .order("creado_at", { ascending: false }).limit(1));
+      }
       const p = ((ult ?? []) as { id: string; numero: number; nota: string | null; direccion: string | null }[])[0];
       if (!p) return { error: "No hay un pedido registrado en esta charla para completar." };
       const cambios: Record<string, unknown> = { updated_at: new Date().toISOString() };
@@ -846,7 +853,7 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
       const dir = [str("direccion"), s.datos.ubicacion && s.datos.ubicacion_lugar ? `Ubicación en el mapa: ${s.datos.ubicacion_lugar}` : ""].filter(Boolean).join(" · ");
       if (dir) cambios.direccion = dir.slice(0, 500);
       if (s.datos.ubicacion) cambios.ubicacion = s.datos.ubicacion.slice(0, 200);
-      if (str("nota")) cambios.nota = [str("nota"), (p.nota ?? "").replace(/^Falta la ubicación[^·]*·?\s*/i, "")].filter(Boolean).join(" · ").slice(0, 500);
+      if (str("nota")) cambios.nota = [str("nota"), (p.nota ?? "").replace(/^Falta la ubicación[^·]*·?\s*/i, "").replace(/⚠️?\s*PENDIENTE DE UBICACI[ÓO]N:[^.]*\.\s*/i, "")].filter(Boolean).join(" · ").slice(0, 500);
       const enc = datosEncomienda(input.encomienda);
       if (enc) await guardarEncomienda(p.id, enc);
       if (Object.keys(cambios).length === 1 && !enc) return { error: "No mandó nada nuevo para anotar." };
@@ -1267,13 +1274,40 @@ async function ubicacionReciente(convId: string, desde: string | null): Promise<
  * tenía (de los últimos 3 días, aunque la venta ya se haya cerrado: una persona la aprueba sin ubicación).
  */
 async function anotarUbicacionEnPedido(convId: string, ubicacion: string, lugar: string | null): Promise<void> {
-  const { data } = await db().from("pedidos_mostrador").select("id, direccion, ubicacion, entrega").eq("conversacion_id", convId).eq("origen", "whatsapp")
+  const { data } = await db().from("pedidos_mostrador").select("id, empresa_id, nota, direccion, ubicacion, entrega").eq("conversacion_id", convId).eq("origen", "whatsapp")
     .in("estado", ["whatsapp", "en_caja"]).eq("entrega", "envio").is("ubicacion", null)
     .gte("creado_at", new Date(Date.now() - 3 * 86_400_000).toISOString()).order("creado_at", { ascending: false }).limit(1);
-  const p = ((data ?? []) as { id: string; direccion: string | null }[])[0];
+  const p = ((data ?? []) as { id: string; empresa_id: string; nota: string | null; direccion: string | null }[])[0];
   if (!p) return;
   const dir = [(p.direccion ?? "").replace(/\s*·?\s*PENDIENTE:[^·]*/i, "").trim(), lugar ? `Ubicación en el mapa: ${lugar}` : ""].filter(Boolean).join(" · ");
-  await db().from("pedidos_mostrador").update({ ubicacion: ubicacion.slice(0, 200), direccion: dir.slice(0, 500) || null, updated_at: new Date().toISOString() }).eq("id", p.id);
+  // La nota deja de decir que falta la ubicación y suma la ciudad y el envío, para que el delivery sepa
+  // cuánto cobrar (pasó: Dario P-0025, 24/12 — mandó la ubicación y su hoja seguía "pendiente", sin envío).
+  let nota = (p.nota ?? "")
+    .replace(/⚠️?\s*PENDIENTE DE UBICACI[ÓO]N:[^.]*\.\s*/i, "")
+    .replace(/^Falta la ubicación[^·]*·?\s*/i, "")
+    .trim();
+  const ciudad = lugar?.replace(/\([^)]*\)/g, "").split(",").pop()?.trim() || null;
+  if (ciudad && !/Ciudad según mapa|Envío/i.test(nota)) {
+    const { data: cfg } = await db().from("bot_vendedor_config").select("envio_texto").eq("empresa_id", p.empresa_id).maybeSingle();
+    const monto = tarifaDeCiudad((cfg as { envio_texto: string | null } | null)?.envio_texto, ciudad);
+    nota = [`Ciudad según mapa: ${ciudad}.${monto ? ` Envío Gs ${monto} (se paga al delivery al recibir).` : ""}`, nota].filter(Boolean).join(" ");
+  }
+  await db().from("pedidos_mostrador").update({
+    ubicacion: ubicacion.slice(0, 200), direccion: dir.slice(0, 500) || null, nota: nota.slice(0, 500) || null, updated_at: new Date().toISOString(),
+  }).eq("id", p.id);
+}
+
+/** Tarifa de la ciudad en el texto de envío ("Ñemby 20.000 · Lambaré, San Lorenzo y Asunción 25.000 · …") → "20.000". */
+function tarifaDeCiudad(texto: string | null | undefined, ciudad: string): string | null {
+  const norm = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const c = norm(ciudad);
+  for (const tramo of (texto ?? "").split(/[·\n:]/)) {
+    const m = tramo.match(/^(.*?)\s(\d{1,3}(?:\.\d{3})+)\b/);
+    if (!m) continue;
+    const ciudades = m[1].split(/,|\s[ye]\s/).map(norm).filter(Boolean);
+    if (ciudades.some((x) => x === c || x.endsWith(` ${c}`) || c.endsWith(` ${x}`))) return m[2];
+  }
+  return null;
 }
 
 /** "0981 772 872", "+595981772872" → "595981772872" (Paraguay si empieza con 0). */
