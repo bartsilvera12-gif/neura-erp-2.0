@@ -17,6 +17,8 @@ type Parada = {
   km?: number | null;
   /** Comentario de la tienda para esta entrega (receta 204). */
   comentario?: string | null;
+  /** Cuándo la entregó (para lo ganado en el día). */
+  entregado_at?: string | null;
 };
 type Ruta = {
   token: string; numero: number; repartidor: string; estado: string; tienda: string; creado_at: string; paradas: Parada[];
@@ -169,6 +171,16 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
   for (const p of pendientes) for (const it of p.items) porProducto.set(it.nombre, (porProducto.get(it.nombre) ?? 0) + it.cantidad);
   const aRetirar = [...porProducto].map(([nombre, cantidad]) => ({ nombre, cantidad })).sort((a, b) => b.cantidad - a.cantidad);
   const totalCargar = aRetirar.reduce((a, c) => a + c.cantidad, 0);
+  // Lo que gana el delivery: el envío de cada entrega (se lo paga el cliente al recibir). Hoy: las que ya
+  // entregó (de todas sus rutas del día) y lo que le falta ganar con las pendientes (también las siguientes).
+  const envioDe = (p: Parada) => (p.envio && !p.envio.gratis ? p.envio.monto ?? 0 : 0);
+  const diaPY = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Asuncion" });
+  const hoyPY = diaPY(new Date().toISOString());
+  // Solo lo entregado HOY (la página también muestra rutas que terminaron en las últimas 12 h).
+  const entregadasHoyL = pag.rutas.flatMap((r) => r.paradas).filter((p) => p.estado === "entregado" && p.entregado_at && diaPY(p.entregado_at) === hoyPY);
+  const ganado = entregadasHoyL.reduce((a, p) => a + envioDe(p), 0);
+  const entregadasHoy = entregadasHoyL.length;
+  const porGanar = activas.flatMap((r) => r.paradas).filter((p) => p.estado === "asignado" || p.estado === "en_camino").reduce((a, p) => a + envioDe(p), 0);
   // Google Maps con todas las paradas que faltan (máx. 10 puntos por link).
   const conMapa = pendientes.filter((p) => p.ubicacion);
   // Punto de partida de la ruta (receta 203): sale de ahí mientras no arrancó ninguna entrega.
@@ -207,6 +219,20 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
           <Dato n={hechas} t={hechas === 1 ? "entregado" : "entregados"} verde />
           <Dato n={aCobrar ? gs(aCobrar).replace("Gs ", "") : "0"} t="Gs a cobrar" chico />
         </section>
+
+        {/* Lo que lleva ganado hoy con los envíos. */}
+        {ganado || porGanar ? (
+          <section className="flex items-center gap-3 rounded-3xl bg-emerald-600 p-4 text-white shadow-md shadow-emerald-600/20">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-2xl">💰</span>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-white/80">Ganaste hoy</p>
+              <p className="text-2xl font-extrabold tabular-nums leading-tight">{gs(ganado)}</p>
+              <p className="text-xs text-white/80">
+                {entregadasHoy} {entregadasHoy === 1 ? "entrega" : "entregas"}{porGanar ? ` · faltan ${gs(porGanar)} en las pendientes` : ""}
+              </p>
+            </div>
+          </section>
+        ) : null}
 
         {/* Comentarios de la tienda para la ruta (receta 204). */}
         {(actual ? [actual] : []).filter((r) => r.comentario).map((r) => (
