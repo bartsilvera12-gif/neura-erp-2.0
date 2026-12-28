@@ -14,7 +14,7 @@
  * después finalizó el chat: Finalizar le devuelve el chat al bot). "Asesor" o el pedido explícito
  * del cliente lo pasan a una persona.
  */
-import { MARCA_AVISO_VENTA, MARCA_DEVUELTO_AL_BOT } from "@/lib/bot-vendedor/aviso-venta";
+import { MARCA_AVISO_REVISION, MARCA_AVISO_VENTA, MARCA_DEVUELTO_AL_BOT } from "@/lib/bot-vendedor/aviso-venta";
 import { agenciasTSI } from "@/lib/bot-vendedor/transportadoras/tsi";
 import { coordenadasEnTexto, linkDeMaps, lugarDeUbicacion, textoLugar, ubicacionDeLinkMaps } from "@/lib/bot-vendedor/geo";
 import Anthropic from "@anthropic-ai/sdk";
@@ -426,13 +426,16 @@ async function pedidosDelChat(convId: string): Promise<PedidoChat[]> {
   const hace30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const { data } = await db()
     .from("pedidos_mostrador")
-    .select("id, numero, estado, total, entrega, forma_pago, pago_estado, creado_at, items:pedido_mostrador_items(cantidad, producto_nombre)")
+    .select("id, numero, estado, total, entrega, forma_pago, pago_estado, comprobante_lectura, creado_at, items:pedido_mostrador_items(cantidad, producto_nombre)")
     .eq("conversacion_id", convId)
     .eq("origen", "whatsapp")
     .gte("creado_at", fin && fin > hace30 ? fin : hace30)
     .order("creado_at", { ascending: false })
     .limit(5);
-  const filas = (data ?? []) as { id: string; numero: number; estado: string; total: number; entrega: string | null; forma_pago: string | null; pago_estado: string | null; creado_at: string; items: { cantidad: number; producto_nombre: string }[] }[];
+  const filas = (data ?? []) as {
+    id: string; numero: number; estado: string; total: number; entrega: string | null; forma_pago: string | null; pago_estado: string | null; creado_at: string;
+    comprobante_lectura: { verificacion?: { ok?: boolean; motivos?: string[] } } | null; items: { cantidad: number; producto_nombre: string }[];
+  }[];
   // Receta 196: cómo va la entrega con el delivery (si ya salió a reparto).
   const reparto = new Map<string, string>();
   if (filas.length) {
@@ -459,11 +462,17 @@ async function pedidosDelChat(convId: string): Promise<PedidoChat[]> {
     const hace = min < 60 ? `hace ${min} min` : min < 1440 ? `hace ${Math.round(min / 60)} h` : `hace ${Math.round(min / 1440)} días`;
     const etiqueta = `P-${String(p.numero).padStart(4, "0")}`;
     const items = (p.items ?? []).map((x) => `${Number(x.cantidad)} × ${x.producto_nombre}`).join(", ");
-    const pago = p.forma_pago === "transferencia"
-      ? p.pago_estado === "comprobante"
-        ? "transferencia, comprobante recibido (pedido confirmado)"
-        : "transferencia, falta el comprobante: está RESERVADO, todavía NO confirmado"
-      : "paga al recibir o retirar";
+    // El comprobante puede haber llegado y no estar verificado (otra cuenta, otro monto): ahí NO está
+    // confirmado. Antes decía "comprobante recibido (pedido confirmado)" y el bot les confirmaba pagos
+    // que estaban en revisión (P-0064 y P-0065, 28/12).
+    const ver = p.comprobante_lectura?.verificacion;
+    const pago = p.forma_pago !== "transferencia"
+      ? "paga al recibir o retirar"
+      : p.pago_estado !== "comprobante"
+        ? "transferencia, falta el comprobante: está RESERVADO, todavía NO confirmado"
+        : ver?.ok
+          ? "transferencia, pago VERIFICADO (pedido confirmado)"
+          : `transferencia, mandó comprobante pero NO se pudo verificar${ver?.motivos?.length ? ` (${ver.motivos.join("; ")})` : ""}: el equipo lo está REVISANDO. No le digas que está confirmado, que llegó la plata ni cuándo se entrega: decile que alguien del equipo lo revisa y le confirma por acá apenas lo vea`;
     return {
       etiqueta,
       estado: p.estado,
@@ -1066,6 +1075,8 @@ async function tomarComprobante(conv: Conv, s: Sesion, e: EntranteVendedor): Pro
   const { data: cfgCuentas } = await db().from("bot_vendedor_config").select("cuentas").eq("empresa_id", conv.empresa_id).maybeSingle();
   const aviso = mensajeComprobante(ped.etiqueta, v, l, ((cfgCuentas as { cuentas?: Cuenta[] } | null)?.cuentas ?? []) as Cuenta[]);
   await enviar(conv, aviso);
+  // Comprobante que no se pudo verificar solo: aviso al equipo para que lo revise (no si la foto no era un comprobante).
+  if (v && !v.ok && v.legible && l?.es_comprobante !== false) await avisarRevision(conv, ped.etiqueta, v);
   // Pago listo: se cierra solo si ya está la ubicación (delivery); si falta, se la pide y el chat sigue abierto.
   const cierre = v?.ok ? await estadoCierre(conv.id, ped.id) : null;
   if (cierre && !cierre.falta) await cerrarPorVenta(conv, ped.etiqueta, "pago verificado");
@@ -1309,6 +1320,59 @@ function tarifaDeCiudad(texto: string | null | undefined, ciudad: string): strin
     if (ciudades.some((x) => x === c || x.endsWith(` ${c}`) || c.endsWith(` ${x}`))) return m[2];
   }
   return null;
+}
+
+/**
+ * Aviso de pago para revisar: llegó un comprobante que no coincide (cuenta, monto, fecha o repetido).
+ * Campanita a los administradores y WhatsApp a los mismos teléfonos del aviso de venta. Nunca tira.
+ */
+async function avisarRevision(conv: Conv, etiqueta: string, v: Verificacion): Promise<void> {
+  try {
+    const numero = Number(etiqueta.replace(/\D/g, ""));
+    const { data: ped } = await db().from("pedidos_mostrador")
+      .select("total, cliente_nombre, contacto_telefono, comprobante_lectura")
+      .eq("empresa_id", conv.empresa_id).eq("origen", "whatsapp").eq("numero", numero).maybeSingle();
+    const p = ped as { total: number | string; cliente_nombre: string | null; contacto_telefono: string | null; comprobante_lectura: { monto?: number | null; banco_destino?: string | null; cuenta_destino?: string | null; titular_destino?: string | null } | null } | null;
+    if (!p) return;
+    const cliente = p.cliente_nombre?.trim() || conv.contacto?.nombre || "Sin nombre";
+    const tel = (p.contacto_telefono ?? "").replace(/^595/, "0");
+    const l = p.comprobante_lectura ?? {};
+    const destino = [l.banco_destino, l.cuenta_destino, l.titular_destino].filter(Boolean).join(" · ");
+    const motivos: string[] = [];
+    if (!v.monto) motivos.push(`monto ${v.monto_leido != null ? gs(Number(v.monto_leido)) : "sin leer"} (esperado ${gs(Number(v.monto_esperado))})`);
+    if (!v.fecha) motivos.push("la fecha no coincide");
+    if (!v.destino) motivos.push(`otra cuenta${destino ? `: ${destino}` : ""}`);
+    if (v.repetida) motivos.push("comprobante ya usado en otro pedido");
+    const titulo = `Pago para revisar: ${etiqueta} · ${gs(Number(p.total))}`;
+    const cuerpo = `${cliente}${tel ? ` · ${tel}` : ""} · ${motivos.join(" · ") || "no se pudo verificar"}`;
+
+    const { data: admins } = await db().from("usuarios").select("id").eq("empresa_id", conv.empresa_id).eq("activo", true).eq("rol", "ADMIN");
+    const filas = ((admins ?? []) as { id: string }[]).map((u) => ({
+      empresa_id: conv.empresa_id, usuario_id: u.id, tipo: "venta", bandeja: "general", titulo: `🔎 ${titulo}`.slice(0, 200), cuerpo: cuerpo.slice(0, 500), url: "/caja/pedidos-whatsapp",
+    }));
+    if (filas.length) {
+      const { error } = await db().from("usuario_notificaciones").insert(filas);
+      if (error) console.error("[bot-vendedor] aviso de revisión (campanita)", error.message);
+    }
+
+    const { data: cfg, error: eCfg } = await db().from("bot_vendedor_config").select("aviso_venta_telefonos").eq("empresa_id", conv.empresa_id).maybeSingle();
+    if (eCfg || !conv.canal) return;
+    const tels = ((cfg as { aviso_venta_telefonos?: string | null } | null)?.aviso_venta_telefonos ?? "").split(/[,;\n]/).map(telefonoAviso).filter((t): t is string => !!t);
+    if (!tels.length) return;
+    const texto = [
+      `${MARCA_AVISO_REVISION} · ${etiqueta}`,
+      `👤 ${cliente}${tel ? ` · ${tel}` : ""}`,
+      `💰 ${gs(Number(p.total))}`,
+      `⚠️ ${motivos.join("\n⚠️ ") || "No se pudo verificar"}`,
+      "Revisalo en Caja › Pedidos de WhatsApp (Revisar pago).",
+    ].join("\n");
+    const c = conectorPara(conv.canal.proveedor);
+    for (const t of tels) {
+      await c.enviarTexto({ canal: conv.canal, telefono: t, externoContacto: null }, texto).catch((err) => console.error("[bot-vendedor] aviso de revisión (WhatsApp)", (err as Error).message));
+    }
+  } catch (err) {
+    console.error("[bot-vendedor] aviso de revisión", (err as Error).message);
+  }
 }
 
 /** "0981 772 872", "+595981772872" → "595981772872" (Paraguay si empieza con 0). */
