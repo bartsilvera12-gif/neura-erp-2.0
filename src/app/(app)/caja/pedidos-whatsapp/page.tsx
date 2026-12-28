@@ -345,19 +345,19 @@ function TarjetaChica({ p, color, onAbrir, enOverlay = false }: { p: PedidoMostr
       className={`flex min-h-[150px] cursor-grab flex-col gap-1.5 rounded-xl border border-l-4 border-slate-200 bg-white p-3 text-left shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] ${
         enOverlay ? "rotate-1 cursor-grabbing shadow-2xl" : "hover:-translate-y-0.5 hover:shadow-md"}`}
       style={{ borderLeftColor: color }}>
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
         <span className="shrink-0 whitespace-nowrap text-sm font-bold text-slate-900">{p.etiqueta}</span>
-        <span className="min-w-0 truncate text-[11px] text-slate-400">{haceCuanto(p.creado_at)}</span>
+        <span className="whitespace-nowrap text-[11px] text-slate-400">{haceCuanto(p.creado_at)}</span>
       </div>
-      <p className="truncate text-sm font-semibold text-slate-700">{p.cliente?.nombre ?? "Sin nombre"}</p>
-      <p className="line-clamp-2 min-h-[2rem] text-xs leading-4 text-slate-500">
+      <p className="break-words text-sm font-semibold leading-snug text-slate-700">{p.cliente?.nombre ?? "Sin nombre"}</p>
+      <p className="min-h-[2rem] text-xs leading-4 text-slate-500">
         {primero ? `${cantTxt(primero.cantidad)} × ${legible(primero.nombre)}${mas > 0 ? ` y ${mas} más` : ""}` : "Sin productos"}
       </p>
       <div className="mt-auto flex flex-wrap gap-1 pt-1">
         {p.entrega_ruta?.estado === "en_camino" ? (
           <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-blue-700"><Bike className="h-3 w-3" /> En camino</span>
         ) : p.entrega_ruta?.estado === "asignado" ? (
-          <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-slate-600"><Route className="h-3 w-3 shrink-0" /> <span className="truncate">{p.entrega_ruta.repartidor} · ruta {p.entrega_ruta.ruta_numero}</span></span>
+          <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-slate-600"><Route className="h-3 w-3 shrink-0" /> <span>{p.entrega_ruta.repartidor} · ruta {p.entrega_ruta.ruta_numero}</span></span>
         ) : p.entrega_ruta?.estado === "no_entregado" && columnaDe(p) === "preparar" ? (
           <span className="inline-flex items-center whitespace-nowrap rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-rose-700">No entregado</span>
         ) : p.estado === "en_caja" || p.estado === "cobrado" ? (
@@ -367,7 +367,7 @@ function TarjetaChica({ p, color, onAbrir, enOverlay = false }: { p: PedidoMostr
         )}
         {p.encomienda ? (
           <span title={`Transportadora${p.encomienda.ciudad ? ` · ${p.encomienda.ciudad}` : ""}`} className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-amber-800">
-            <Package className="h-3 w-3 shrink-0" /> <span className="truncate">Transportadora{p.encomienda.ciudad ? ` · ${p.encomienda.ciudad}` : ""}</span>
+            <Package className="h-3 w-3 shrink-0" /> <span>Transportadora{p.encomienda.ciudad ? ` · ${p.encomienda.ciudad}` : ""}</span>
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium leading-4 text-slate-600">
@@ -393,7 +393,7 @@ function Columna({ c, cantidad, arrastrando, permitido, children }: { c: (typeof
   const { setNodeRef, isOver } = useDroppable({ id: c.id });
   const resaltada = isOver && permitido;
   return (
-    <section className={`flex w-full shrink-0 flex-col overflow-hidden rounded-2xl border transition-all duration-150 lg:w-[272px] xl:w-auto xl:min-w-0 xl:flex-1 ${
+    <section className={`flex w-full shrink-0 flex-col overflow-hidden rounded-2xl border transition-all duration-150 lg:w-[240px] xl:w-auto xl:min-w-[240px] xl:flex-1 ${
       resaltada ? "border-[var(--brand)] bg-[var(--brand-50)] ring-4 ring-[var(--brand-100)]"
       : arrastrando && permitido ? "border-2 border-dashed border-[color-mix(in_srgb,var(--brand)_45%,transparent)] bg-slate-50/60"
       : arrastrando ? "border-slate-200/70 bg-slate-100/60 opacity-60"
@@ -402,7 +402,7 @@ function Columna({ c, cantidad, arrastrando, permitido, children }: { c: (typeof
         <span className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: c.color }} />
         <div className="flex items-center gap-2">
           <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: c.color }} />
-          <h2 className="min-w-0 flex-1 truncate text-[12px] font-bold uppercase tracking-[0.08em] text-slate-600">{c.titulo}</h2>
+          <h2 className="min-w-0 flex-1 text-[12px] font-bold uppercase leading-tight tracking-[0.08em] text-slate-600">{c.titulo}</h2>
           {resaltada ? (
             <span className="shrink-0 rounded-full bg-[var(--brand)] px-2 py-0.5 text-[11px] font-bold text-white">Soltá acá</span>
           ) : (
