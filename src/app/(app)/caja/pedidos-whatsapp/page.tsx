@@ -9,7 +9,7 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { BarChart3, Bike, CheckCircle2, ChevronDown, Loader2, Package, MapPin, MessageCircle, Receipt, Route, RotateCw, Search, Send, Store, TriangleAlert, Truck, X } from "lucide-react";
+import { BarChart3, Bike, CheckCircle2, ChevronDown, Columns3, List, Loader2, Package, MapPin, MessageCircle, Receipt, Route, RotateCw, Search, Send, Store, TriangleAlert, Truck, X } from "lucide-react";
 import { ALTO_MAX_MODAL, CapaModal } from "@/components/CapaModal";
 import { DndContext, DragOverlay, PointerSensor, TouchSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { apiFetch } from "@/lib/api/client-fetch";
@@ -389,6 +389,97 @@ function TarjetaArrastrable({ p, color, ocupado, onAbrir }: { p: PedidoMostrador
   );
 }
 
+// ── Vista lista ──────────────────────────────────────────────────────────────
+/**
+ * Los mismos pedidos del tablero en una tabla (como el modo lista de Neura sistemas): filtro por estado,
+ * cantidad de registros, y "Mover a" en cada fila con los mismos pasos que arrastrar en el tablero.
+ */
+function VistaLista({ pedidos, ocupado, onAbrir, onMover }: {
+  pedidos: PedidoMostrador[]; ocupado: string | null; onAbrir: (id: string) => void; onMover: (p: PedidoMostrador, hacia: ColumnaId) => void;
+}) {
+  const [estado, setEstado] = useState<ColumnaId | "">("");
+  const [cuantos, setCuantos] = useState<25 | 50 | 100 | "todos">(50);
+  const conColumna = pedidos.map((p) => ({ p, c: columnaDe(p) })).filter((x): x is { p: PedidoMostrador; c: ColumnaId } => x.c !== null);
+  const base = estado ? conColumna.filter((x) => x.c === estado) : conColumna;
+  const orden = [...base].sort((a, b) => Date.parse(b.p.creado_at) - Date.parse(a.p.creado_at));
+  const filas = cuantos === "todos" ? orden : orden.slice(0, cuantos);
+  const SELECT = "rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 outline-none focus:border-[var(--brand)]";
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500">
+        <div className="flex flex-wrap items-center gap-3">
+          <span>Mostrando <b className="text-slate-700">{filas.length}</b> de {base.length}</span>
+          <label className="flex items-center gap-1.5">Estado:
+            <select value={estado} onChange={(e) => setEstado(e.target.value as ColumnaId | "")} className={SELECT}>
+              <option value="">Todos</option>
+              {COLUMNAS.map((c) => <option key={c.id} value={c.id}>{c.titulo} ({conColumna.filter((x) => x.c === c.id).length})</option>)}
+            </select>
+          </label>
+        </div>
+        <label className="flex items-center gap-1.5">Registros:
+          <select value={String(cuantos)} onChange={(e) => setCuantos(e.target.value === "todos" ? "todos" : (Number(e.target.value) as 25 | 50 | 100))} className={SELECT}>
+            <option value="25">25</option><option value="50">50</option><option value="100">100</option><option value="todos">Todos</option>
+          </select>
+        </label>
+      </div>
+      <div className="overflow-auto rounded-2xl border border-slate-200 bg-white shadow-sm lg:max-h-[calc(100dvh-7rem)]">
+        <table className="w-full min-w-[56rem] border-collapse text-sm">
+          <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur">
+            <tr className="text-left text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+              <th className="px-4 py-3">Pedido</th><th className="px-3 py-3">Cliente</th><th className="px-3 py-3">Producto</th>
+              <th className="px-3 py-3 text-right">Total</th><th className="px-3 py-3">Estado</th><th className="px-3 py-3">Pago</th>
+              <th className="px-3 py-3">Entrega</th><th className="px-3 py-3">Fecha</th><th className="px-4 py-3 text-right">Mover a</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filas.length === 0 ? (
+              <tr><td colSpan={9} className="px-4 py-12 text-center text-slate-400">Sin pedidos</td></tr>
+            ) : filas.map(({ p, c }) => {
+              const col = COLUMNAS.find((x) => x.id === c)!;
+              const pago = estadoPago(p);
+              const destinos = COLUMNAS.filter((x) => x.id !== c && !("no" in movimiento(p, c, x.id)));
+              const tel = (p.whatsapp?.telefono ?? "").replace(/^595/, "0");
+              const primero = p.items[0];
+              return (
+                <tr key={p.id} onClick={() => onAbrir(p.id)} className={`cursor-pointer border-t border-slate-100 transition-colors hover:bg-slate-50/70 ${ocupado === p.id ? "animate-pulse opacity-60" : ""}`}>
+                  <td className="whitespace-nowrap px-4 py-2.5 font-bold text-slate-900">{p.etiqueta}</td>
+                  <td className="px-3 py-2.5">
+                    <div className="font-semibold text-slate-800">{p.cliente?.nombre ?? "Sin nombre"}</div>
+                    {tel ? <div className="text-[11px] tabular-nums text-slate-500">{tel.replace(/^(\d{4})(\d{3})(\d{3})$/, "$1 $2 $3")}</div> : null}
+                  </td>
+                  <td className="px-3 py-2.5 text-xs text-slate-600">{primero ? `${cantTxt(primero.cantidad)} × ${legible(primero.nombre)}${p.items.length > 1 ? ` y ${p.items.length - 1} más` : ""}` : "—"}</td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums text-slate-900">{formatGs(p.total)}</td>
+                  <td className="px-3 py-2.5">
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: `${col.color}1f`, color: col.color }}>
+                      <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: col.color }} />{col.titulo}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5"><span className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold ${pago.clase}`}>{pago.texto}</span></td>
+                  <td className="px-3 py-2.5 text-xs text-slate-600">
+                    {p.encomienda ? `📦 ${p.encomienda.transportadora || "Transportadora"}${p.encomienda.ciudad ? ` · ${p.encomienda.ciudad}` : ""}`
+                      : p.entrega_ruta && p.entrega_ruta.estado !== "no_entregado" ? `🛵 ${p.entrega_ruta.repartidor} · ruta ${p.entrega_ruta.ruta_numero}`
+                      : p.whatsapp?.entrega === "envio" ? "🛵 Delivery" : "🏪 Retira"}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-[11px] tabular-nums text-slate-500">{haceCuanto(p.creado_at)}</td>
+                  <td className="px-4 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+                    {destinos.length ? (
+                      <select value="" disabled={ocupado === p.id} onChange={(e) => e.target.value && onMover(p, e.target.value as ColumnaId)}
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 outline-none focus:border-[var(--brand)]" aria-label={`Mover ${p.etiqueta}`}>
+                        <option value="">Mover a…</option>
+                        {destinos.map((d) => <option key={d.id} value={d.id}>{d.titulo}</option>)}
+                      </select>
+                    ) : <span className="text-[11px] text-slate-300">—</span>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function Columna({ c, cantidad, arrastrando, permitido, children }: { c: (typeof COLUMNAS)[number]; cantidad: number; arrastrando: boolean; permitido: boolean; children: React.ReactNode }) {
   const { setNodeRef, isOver } = useDroppable({ id: c.id });
   const resaltada = isOver && permitido;
@@ -452,6 +543,10 @@ export default function PedidosWhatsappPage() {
     useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 8 } }),
   );
   const [busca, setBusca] = useState("");
+  // Tablero (columnas) o lista (tabla de filas), como en Neura sistemas. Se recuerda por navegador.
+  const [vista, setVista] = useState<"tablero" | "lista">("tablero");
+  useEffect(() => { try { if (localStorage.getItem("pedidos-whatsapp:vista") === "lista") setVista("lista"); } catch {} }, []);
+  const cambiarVista = (v: "tablero" | "lista") => { setVista(v); try { localStorage.setItem("pedidos-whatsapp:vista", v); } catch {} };
   const todos = lista?.pedidos ?? [];
   const pedidos = busca.trim() ? todos.filter((p) => coincide(p, busca)) : todos;
   // Dentro de cada columna, del más viejo al más nuevo: se atiende por orden de llegada (los cobrados, al revés).
@@ -497,9 +592,14 @@ export default function PedidosWhatsappPage() {
   function onDragEnd(e: DragEndEvent) {
     setArrastrando(null);
     const p = pedidos.find((x) => x.id === e.active.id);
-    const origen = p ? columnaDe(p) : null;
     const hacia = e.over ? (String(e.over.id) as ColumnaId) : null;
-    if (!p || !origen || !hacia || hacia === origen) return;
+    if (p && hacia) moverA(p, hacia);
+  }
+  /** Mover un pedido a otra columna (arrastrando en el tablero o con "Mover a" en la lista). */
+  function moverA(p: PedidoMostrador, hacia: ColumnaId) {
+    setAviso(null);
+    const origen = columnaDe(p);
+    if (!origen || hacia === origen) return;
     const m = movimiento(p, origen, hacia);
     if ("no" in m) return setAviso(m.no);
     if (m.accion === "a_ruta") return setArmarRuta([p.id]);
@@ -518,32 +618,42 @@ export default function PedidosWhatsappPage() {
         subtitulo="Los toma el bot vendedor y avanzan solos cuando llega el pago. Lo preparado con envío se manda a la hoja de ruta del delivery; tocalos para ver el detalle."
         volver={{ href: "/caja/panel", label: "Caja" }}
       />
-      {/* Barra a todo el ancho: consultas a la izquierda, Actualizar y Mandar a reparto a la derecha. */}
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
-        <button type="button" className={`${CHIP_BARRA}`} onClick={() => setVerResumen(true)}><BarChart3 className="h-4 w-4" /> Resumen por día</button>
-        <Link href="/caja/deliverys" className={CHIP_BARRA}><MapPin className="h-4 w-4" /> Deliverys en vivo</Link>
-        <button type="button" className={CHIP_BARRA} onClick={() => setVerEncomiendas("pendientes")}>
-          <Package className="h-4 w-4" /> Encomiendas pendientes{nPendientes ? <span className="rounded-full bg-amber-100 px-1.5 text-xs font-bold text-amber-800">{nPendientes}</span> : null}
-        </button>
-        <button type="button" className={CHIP_BARRA} onClick={() => setVerEncomiendas("dia")}><Package className="h-4 w-4" /> Encomiendas del día</button>
-        {lista?.rutas?.length ? (
-          <button type="button" className={CHIP_BARRA} onClick={() => document.getElementById("hojas-de-ruta")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
-            <Route className="h-4 w-4" /> Hojas de ruta ({lista.rutas.length})
-          </button>
-        ) : null}
-        <label className="relative flex min-w-[14rem] flex-1 items-center max-sm:w-full sm:max-w-xs">
-          <Search className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400" />
-          <input
-            type="search" value={busca} onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar nombre, teléfono o P-0052"
-            className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-slate-300 focus:bg-white"
-          />
-        </label>
-        <div className="ml-auto flex items-center gap-2 max-sm:w-full">
-          <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => void cargar()} title="Actualizar"><RotateCw className="h-4 w-4" /> <span className="lg:sr-only">Actualizar</span></button>
-          <button type="button" className={`${BOTON_PRIMARIO} max-sm:flex-1`} disabled={!paraReparto.length} onClick={() => setArmarRuta(paraReparto.map((p) => p.id))}>
+      {/* Barra en dos filas: arriba buscar, vista y acciones; abajo los accesos a las consultas. */}
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center gap-2 p-2">
+          <label className="relative flex min-w-[14rem] flex-1 items-center max-sm:w-full">
+            <Search className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400" />
+            <input
+              type="search" value={busca} onChange={(e) => setBusca(e.target.value)}
+              placeholder="Buscar nombre, teléfono o P-0052"
+              className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-slate-300 focus:bg-white"
+            />
+          </label>
+          <div className="flex h-10 items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-100/80 p-0.5" role="group" aria-label="Vista">
+            {([["tablero", "Tablero", Columns3], ["lista", "Lista", List]] as const).map(([id, t, Icono]) => (
+              <button key={id} type="button" onClick={() => cambiarVista(id)} aria-pressed={vista === id}
+                className={`inline-flex h-full items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${vista === id ? "bg-white text-[var(--brand)] shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
+                <Icono className="h-3.5 w-3.5" /> {t}
+              </button>
+            ))}
+          </div>
+          <button type="button" className={`${BOTON} h-10`} onClick={() => void cargar()} title="Actualizar" aria-label="Actualizar"><RotateCw className="h-4 w-4" /></button>
+          <button type="button" className={`${BOTON_PRIMARIO} h-10 max-sm:flex-1`} disabled={!paraReparto.length} onClick={() => setArmarRuta(paraReparto.map((p) => p.id))}>
             <Route className="h-4 w-4" /> Mandar a reparto{paraReparto.length ? ` (${paraReparto.length})` : ""}
           </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-1 border-t border-slate-100 px-2 py-1.5">
+          <button type="button" className={CHIP_BARRA} onClick={() => setVerResumen(true)}><BarChart3 className="h-4 w-4" /> Resumen por día</button>
+          <Link href="/caja/deliverys" className={CHIP_BARRA}><MapPin className="h-4 w-4" /> Deliverys en vivo</Link>
+          <button type="button" className={CHIP_BARRA} onClick={() => setVerEncomiendas("pendientes")}>
+            <Package className="h-4 w-4" /> Encomiendas pendientes{nPendientes ? <span className="rounded-full bg-amber-100 px-1.5 text-xs font-bold text-amber-800">{nPendientes}</span> : null}
+          </button>
+          <button type="button" className={CHIP_BARRA} onClick={() => setVerEncomiendas("dia")}><Package className="h-4 w-4" /> Encomiendas del día</button>
+          {lista?.rutas?.length ? (
+            <button type="button" className={CHIP_BARRA} onClick={() => document.getElementById("hojas-de-ruta")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+              <Route className="h-4 w-4" /> Hojas de ruta ({lista.rutas.length})
+            </button>
+          ) : null}
         </div>
       </div>
       {error ? <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : null}
@@ -557,6 +667,10 @@ export default function PedidosWhatsappPage() {
       {lista ? (
         <>
           {aviso ? <p className="flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900"><TriangleAlert className="h-4 w-4 shrink-0" /> {aviso}</p> : null}
+          {vista === "lista" ? (
+            <VistaLista pedidos={pedidos} ocupado={ocupado} onAbrir={(id) => setAbierto(id)} onMover={moverA} />
+          ) : (
+          <>
           {/* Celular: columnas apiladas (se arrastra manteniendo apretada la tarjeta). Escritorio: tablero de costado. */}
           <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setArrastrando(null)}>
             <div className="flex flex-col gap-4 lg:flex-row lg:items-stretch lg:gap-2.5 lg:pb-3">
@@ -575,6 +689,8 @@ export default function PedidosWhatsappPage() {
             </DragOverlay>
           </DndContext>
           <p className="text-xs text-slate-500">Arrastrá un pedido a la columna siguiente: a <b>Por preparar</b> para aprobar el pago a mano, a <b>En reparto</b> para sumarlo a una hoja de ruta, y una encomienda a <b>Entregados</b> cuando la despachás. Tocalo para ver el detalle.</p>
+          </>
+          )}
           <HojasDeRuta rutas={lista.rutas ?? []} onCambio={() => void cargar()} onDeliverys={() => setVerDeliverys(true)} />
           {verResumen ? <ResumenDiario onClose={() => setVerResumen(false)} /> : null}
           {verEncomiendas ? <Encomiendas pendientes={verEncomiendas === "pendientes"} onClose={() => setVerEncomiendas(null)} onCambio={() => void contarPendientes()} /> : null}
