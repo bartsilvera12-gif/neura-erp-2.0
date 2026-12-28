@@ -342,12 +342,12 @@ function TarjetaChica({ p, color, onAbrir, enOverlay = false }: { p: PedidoMostr
   return (
     <div onClick={onAbrir} role={onAbrir ? "button" : undefined} tabIndex={onAbrir ? 0 : undefined}
       onKeyDown={(e) => { if (onAbrir && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onAbrir(); } }}
-      className={`flex min-h-[150px] cursor-grab flex-col gap-1.5 rounded-xl border border-l-4 border-slate-200 bg-white p-3 text-left shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] ${
+      className={`flex min-h-[150px] cursor-grab flex-col gap-1.5 rounded-xl border border-l-4 border-slate-200 bg-white p-2.5 text-left shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)] ${
         enOverlay ? "rotate-1 cursor-grabbing shadow-2xl" : "hover:-translate-y-0.5 hover:shadow-md"}`}
       style={{ borderLeftColor: color }}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-        <span className="shrink-0 whitespace-nowrap text-sm font-bold text-slate-900">{p.etiqueta}</span>
-        <span className="whitespace-nowrap text-[11px] text-slate-400">{haceCuanto(p.creado_at)}</span>
+        <span className="whitespace-nowrap text-sm font-bold text-slate-900">{p.etiqueta}</span>
+        <span className="text-[11px] text-slate-400">{haceCuanto(p.creado_at)}</span>
       </div>
       <p className="break-words text-sm font-semibold leading-snug text-slate-700">{p.cliente?.nombre ?? "Sin nombre"}</p>
       <p className="min-h-[2rem] text-xs leading-4 text-slate-500">
@@ -355,22 +355,22 @@ function TarjetaChica({ p, color, onAbrir, enOverlay = false }: { p: PedidoMostr
       </p>
       <div className="mt-auto flex flex-wrap gap-1 pt-1">
         {p.entrega_ruta?.estado === "en_camino" ? (
-          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-blue-700"><Bike className="h-3 w-3" /> En camino</span>
+          <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-blue-700"><Bike className="h-3 w-3" /> En camino</span>
         ) : p.entrega_ruta?.estado === "asignado" ? (
           <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-slate-600"><Route className="h-3 w-3 shrink-0" /> <span>{p.entrega_ruta.repartidor} · ruta {p.entrega_ruta.ruta_numero}</span></span>
         ) : p.entrega_ruta?.estado === "no_entregado" && columnaDe(p) === "preparar" ? (
-          <span className="inline-flex items-center whitespace-nowrap rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-rose-700">No entregado</span>
+          <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-rose-700">No entregado</span>
         ) : p.estado === "en_caja" || p.estado === "cobrado" ? (
-          <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-4 ${p.estado === "cobrado" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-sky-200 bg-sky-50 text-sky-800"}`}>{p.estado === "cobrado" ? "Cobrado" : "Por cobrar en caja"}</span>
+          <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-4 ${p.estado === "cobrado" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-sky-200 bg-sky-50 text-sky-800"}`}>{p.estado === "cobrado" ? "Cobrado" : "Por cobrar en caja"}</span>
         ) : (
-          <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-4 ${pago.clase}`}>{pago.texto}</span>
+          <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-4 ${pago.clase}`}>{pago.texto}</span>
         )}
         {p.encomienda ? (
           <span title={`Transportadora${p.encomienda.ciudad ? ` · ${p.encomienda.ciudad}` : ""}`} className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold leading-4 text-amber-800">
             <Package className="h-3 w-3 shrink-0" /> <span>Transportadora{p.encomienda.ciudad ? ` · ${p.encomienda.ciudad}` : ""}</span>
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium leading-4 text-slate-600">
+          <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium leading-4 text-slate-600">
             {w?.entrega === "envio" ? <><Bike className="h-3 w-3" /> Delivery</> : <><Store className="h-3 w-3" /> Retira</>}
           </span>
         )}
@@ -393,12 +393,12 @@ function Columna({ c, cantidad, arrastrando, permitido, children }: { c: (typeof
   const { setNodeRef, isOver } = useDroppable({ id: c.id });
   const resaltada = isOver && permitido;
   return (
-    <section className={`flex w-full shrink-0 flex-col overflow-hidden rounded-2xl border transition-all duration-150 lg:w-[240px] xl:w-auto xl:min-w-[240px] xl:flex-1 ${
+    <section className={`flex w-full shrink-0 flex-col overflow-hidden rounded-2xl border transition-all duration-150 lg:w-auto lg:min-w-0 lg:flex-1 lg:basis-0 ${
       resaltada ? "border-[var(--brand)] bg-[var(--brand-50)] ring-4 ring-[var(--brand-100)]"
       : arrastrando && permitido ? "border-2 border-dashed border-[color-mix(in_srgb,var(--brand)_45%,transparent)] bg-slate-50/60"
       : arrastrando ? "border-slate-200/70 bg-slate-100/60 opacity-60"
       : "border-slate-200/70 bg-slate-50/60"}`}>
-      <header className="relative px-3.5 pb-2.5 pt-3.5">
+      <header className="relative px-3 pb-2.5 pt-3.5">
         <span className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: c.color }} />
         <div className="flex items-center gap-2">
           <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: c.color }} />
@@ -411,7 +411,7 @@ function Columna({ c, cantidad, arrastrando, permitido, children }: { c: (typeof
         </div>
         <p className="mt-1 text-[11px] leading-snug text-slate-500">{c.ayuda}</p>
       </header>
-      <div ref={setNodeRef} className="flex flex-1 flex-col gap-2.5 px-2.5 pb-3">
+      <div ref={setNodeRef} className="flex flex-1 flex-col gap-2.5 px-2 pb-3">
         {cantidad === 0 ? (
           <div className={`rounded-xl border-2 border-dashed px-3 py-6 text-center text-xs transition-colors ${resaltada ? "border-[var(--brand)] bg-white/70 font-semibold text-[var(--brand-700)]" : "border-slate-200 text-slate-400"}`}>
             {arrastrando && permitido ? "Soltá acá" : "Nada acá"}
@@ -559,7 +559,7 @@ export default function PedidosWhatsappPage() {
           {aviso ? <p className="flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900"><TriangleAlert className="h-4 w-4 shrink-0" /> {aviso}</p> : null}
           {/* Celular: columnas apiladas (se arrastra manteniendo apretada la tarjeta). Escritorio: tablero de costado. */}
           <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setArrastrando(null)}>
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-stretch lg:overflow-x-auto lg:pb-3">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-stretch lg:gap-2.5 lg:pb-3">
               {COLUMNAS.filter((c) => c.id !== "caja" || porColumna("caja").length > 0).map((c) => {
                 // Caja (retiros en el local) solo aparece si hay alguno: en tiendas sin retiro no ocupa lugar.
                 const items = porColumna(c.id);
