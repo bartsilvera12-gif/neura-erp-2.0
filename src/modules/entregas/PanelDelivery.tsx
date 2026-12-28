@@ -7,7 +7,7 @@
  *   - /ruta/<token>: una ruta suelta (links viejos).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bike, CheckCircle2, ChevronDown, Loader2, LocateFixed, MapPin, MessageCircle, MessageSquare, Navigation, Package, Phone, TriangleAlert, XCircle } from "lucide-react";
+import { Bike, CheckCircle2, ChevronDown, Loader2, LocateFixed, MapPin, MessageCircle, MessageSquare, Navigation, Package, Phone, TriangleAlert, XCircle, FileText, Printer, Minus, Plus, X } from "lucide-react";
 
 type Parada = {
   id: string; secuencia: number; estado: "asignado" | "en_camino" | "entregado" | "no_entregado"; motivo: string | null; llego_at: string | null; etiqueta: string;
@@ -122,6 +122,7 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
   const [pag, setPag] = useState<Pagina | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
+  const [constancia, setConstancia] = useState(false);
   const cargar = useCallback(async () => {
     try {
       if (fuente.tipo === "ruta") {
@@ -250,7 +251,13 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
               ))}
             </ul>
             <p className="mt-2 text-[11px] text-slate-400">Suma de las {pendientes.length} {pendientes.length === 1 ? "entrega que falta" : "entregas que faltan"}.</p>
+            <button onClick={() => setConstancia(true)} className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 py-2.5 text-sm font-semibold text-slate-700 active:bg-slate-100">
+              <FileText className="h-4 w-4" /> Constancia de retiro
+            </button>
           </section>
+        ) : null}
+        {constancia ? (
+          <ConstanciaRetiro tienda={pag.tienda} repartidor={pag.nombre} ruta={actual?.numero ?? null} cantidad={totalCargar} onCerrar={() => setConstancia(false)} />
         ) : null}
 
         {gps.estado === "denegado" && activas.length ? (
@@ -602,5 +609,57 @@ function TarjetaParada({ rutaToken, p, activa, destacada = false, onCambio, alSa
         </div>
       ) : null}
     </article>
+  );
+}
+
+/**
+ * Constancia de retiro: el delivery se la muestra (o la imprime) a quien le entrega los pendrives en el
+ * local. Solo el total, con lugar para las dos firmas. La cantidad sale de las entregas que faltan y se
+ * puede ajustar si se lleva de más.
+ */
+function ConstanciaRetiro({ tienda, repartidor, ruta, cantidad, onCerrar }: {
+  tienda: string; repartidor: string; ruta: number | null; cantidad: number; onCerrar: () => void;
+}) {
+  const [n, setN] = useState(cantidad);
+  const [ahora] = useState(() => new Date());
+  const fecha = ahora.toLocaleDateString("es-PY", { timeZone: "America/Asuncion", weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" });
+  const hora = ahora.toLocaleTimeString("es-PY", { timeZone: "America/Asuncion", hour: "2-digit", minute: "2-digit", hour12: false });
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 p-4 print:static print:bg-white print:p-0" id="constancia-retiro">
+      <style>{`@media print { body * { visibility: hidden !important; } #constancia-retiro, #constancia-retiro * { visibility: visible !important; } #constancia-retiro { position: absolute; inset: 0; } }`}</style>
+      <div className="mx-auto max-w-md rounded-3xl bg-white p-6 shadow-xl print:max-w-none print:rounded-none print:shadow-none">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/neura-logo.png" alt="Neura" className="h-14 w-auto" />
+            <p className="mt-4 text-xs font-bold uppercase tracking-[0.14em] text-slate-400">{tienda}</p>
+            <h2 className="mt-1 text-xl font-extrabold tracking-tight text-slate-900">Constancia de retiro</h2>
+          </div>
+          <button onClick={onCerrar} aria-label="Cerrar" className="rounded-full p-2 text-slate-400 active:bg-slate-100 print:hidden"><X className="h-5 w-5" /></button>
+        </div>
+        <dl className="mt-5 space-y-2 text-sm">
+          <div className="flex justify-between gap-3"><dt className="text-slate-500">Fecha</dt><dd className="font-semibold capitalize text-slate-900">{fecha}</dd></div>
+          <div className="flex justify-between gap-3"><dt className="text-slate-500">Hora</dt><dd className="font-semibold text-slate-900">{hora} h</dd></div>
+          <div className="flex justify-between gap-3"><dt className="text-slate-500">Repartidor</dt><dd className="font-semibold text-slate-900">{repartidor}</dd></div>
+          {ruta ? <div className="flex justify-between gap-3"><dt className="text-slate-500">Hoja de ruta</dt><dd className="font-semibold text-slate-900">N° {ruta}</dd></div> : null}
+        </dl>
+        <div className="mt-6 rounded-2xl border-2 border-dashed border-slate-300 p-5 text-center">
+          <p className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Retira</p>
+          <div className="mt-2 flex items-center justify-center gap-4">
+            <button onClick={() => setN((x) => Math.max(1, x - 1))} aria-label="Uno menos" className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 active:bg-slate-200 print:hidden"><Minus className="h-5 w-5" /></button>
+            <span className="text-6xl font-extrabold tabular-nums text-slate-900">{n}</span>
+            <button onClick={() => setN((x) => x + 1)} aria-label="Uno más" className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 active:bg-slate-200 print:hidden"><Plus className="h-5 w-5" /></button>
+          </div>
+          <p className="mt-1 text-base font-semibold text-slate-700">{n === 1 ? "pendrive" : "pendrives"}</p>
+        </div>
+        <div className="mt-12 grid grid-cols-2 gap-6 text-center text-xs text-slate-500">
+          <div><div className="border-t border-slate-400 pt-1.5">Entregó (local)</div></div>
+          <div><div className="border-t border-slate-400 pt-1.5">Recibió · {repartidor.split(" ")[0]}</div></div>
+        </div>
+        <button onClick={() => window.print()} className="mt-8 flex w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 py-3 text-sm font-bold text-white active:bg-slate-800 print:hidden">
+          <Printer className="h-4 w-4" /> Imprimir o guardar PDF
+        </button>
+      </div>
+    </div>
   );
 }
