@@ -393,16 +393,16 @@ function Columna({ c, cantidad, arrastrando, permitido, children }: { c: (typeof
   const { setNodeRef, isOver } = useDroppable({ id: c.id });
   const resaltada = isOver && permitido;
   return (
-    <section className={`flex w-full shrink-0 flex-col overflow-hidden rounded-2xl border transition-all duration-150 lg:w-auto lg:min-w-0 lg:flex-1 lg:basis-0 ${
+    <section className={`flex w-full shrink-0 flex-col overflow-hidden rounded-2xl border transition-all duration-150 lg:max-h-[calc(100dvh-7rem)] lg:w-auto lg:min-w-0 lg:flex-1 lg:basis-0 ${
       resaltada ? "border-[var(--brand)] bg-[var(--brand-50)] ring-4 ring-[var(--brand-100)]"
       : arrastrando && permitido ? "border-2 border-dashed border-[color-mix(in_srgb,var(--brand)_45%,transparent)] bg-slate-50/60"
       : arrastrando ? "border-slate-200/70 bg-slate-100/60 opacity-60"
       : "border-slate-200/70 bg-slate-50/60"}`}>
-      <header className="relative px-3 pb-2.5 pt-3.5">
+      <header className="relative shrink-0 px-3 pb-2.5 pt-3.5">
         <span className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: c.color }} />
         <div className="flex items-center gap-2">
           <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: c.color }} />
-          <h2 className="min-w-0 flex-1 text-[12px] font-bold uppercase leading-tight tracking-[0.08em] text-slate-600">{c.titulo}</h2>
+          <h2 className="min-w-0 flex-1 text-[12px] font-bold uppercase leading-tight tracking-[0.08em] text-slate-600 lg:text-[11px] lg:tracking-[0.03em]">{c.titulo}</h2>
           {resaltada ? (
             <span className="shrink-0 rounded-full bg-[var(--brand)] px-2 py-0.5 text-[11px] font-bold text-white">Soltá acá</span>
           ) : (
@@ -411,7 +411,7 @@ function Columna({ c, cantidad, arrastrando, permitido, children }: { c: (typeof
         </div>
         <p className="mt-1 text-[11px] leading-snug text-slate-500">{c.ayuda}</p>
       </header>
-      <div ref={setNodeRef} className="flex flex-1 flex-col gap-2.5 px-2 pb-3">
+      <div ref={setNodeRef} className="flex flex-1 flex-col gap-2.5 px-2 pb-3 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain">
         {cantidad === 0 ? (
           <div className={`rounded-xl border-2 border-dashed px-3 py-6 text-center text-xs transition-colors ${resaltada ? "border-[var(--brand)] bg-white/70 font-semibold text-[var(--brand-700)]" : "border-slate-200 text-slate-400"}`}>
             {arrastrando && permitido ? "Soltá acá" : "Nada acá"}
