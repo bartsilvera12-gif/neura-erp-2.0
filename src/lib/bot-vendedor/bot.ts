@@ -1833,7 +1833,10 @@ export async function rescatarSinRespuesta(): Promise<number> {
         const r = await botVendedor({ conversacion_id: convId, mensaje_id: m.id, tipo: m.tipo, contenido: m.contenido, media_path: m.media_path, media_mime: m.media_mime });
         if (r.respondio) {
           rescatados += 1;
-          await db().from("chat_conversaciones").update({ bot_atiende: true }).eq("id", convId);
+          // Si en esa respuesta pasó el chat a una persona, va a los asesores (no a la vista "Bot"):
+          // pasó con el chat de David Ávalos (28/12), que quedó en "Bot" con la etiqueta "Pide asesor".
+          const { data: ses } = await db().from("bot_vendedor_sesiones").select("paso").eq("conversacion_id", convId).maybeSingle();
+          await db().from("chat_conversaciones").update({ bot_atiende: (ses as { paso?: string } | null)?.paso !== "humano" }).eq("id", convId);
           console.info("[bot-vendedor] rescate: se contestó un chat que había quedado sin respuesta", convId);
         }
       }
