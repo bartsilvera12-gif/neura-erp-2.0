@@ -9,7 +9,7 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { BarChart3, Bike, CheckCircle2, ChevronDown, Loader2, Package, MapPin, MessageCircle, Receipt, Route, RotateCw, Send, Store, TriangleAlert, Truck, X } from "lucide-react";
+import { BarChart3, Bike, CheckCircle2, ChevronDown, Loader2, Package, MapPin, MessageCircle, Receipt, Route, RotateCw, Search, Send, Store, TriangleAlert, Truck, X } from "lucide-react";
 import { ALTO_MAX_MODAL, CapaModal } from "@/components/CapaModal";
 import { DndContext, DragOverlay, PointerSensor, TouchSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { apiFetch } from "@/lib/api/client-fetch";
@@ -227,6 +227,25 @@ const COLUMNAS: { id: ColumnaId; titulo: string; ayuda: string; color: string }[
 ];
 
 /** En qué columna va un pedido (null = anulado o vencido: van aparte). */
+const sinAcentos = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/**
+ * Buscador del tablero: por nombre (sin importar acentos), teléfono ("0981 772 872" o "595981…") o número
+ * de pedido ("P-0052", "0052", "52").
+ */
+function coincide(p: PedidoMostrador, q: string): boolean {
+  const t = sinAcentos(q.trim());
+  const nombre = sinAcentos(p.cliente?.nombre ?? "");
+  if (t.split(/\s+/).every((w) => nombre.includes(w))) return true;
+  const etiqueta = sinAcentos(p.etiqueta ?? "");
+  if (etiqueta.includes(t)) return true;
+  const dig = t.replace(/\D/g, "");
+  if (!dig) return false;
+  if (/^p?-?\s*\d{1,5}$/.test(t) && Number(dig) === Number((p.etiqueta ?? "").replace(/\D/g, ""))) return true;
+  const tel = (p.whatsapp?.telefono ?? "").replace(/\D/g, "");
+  const buscado = dig.startsWith("0") ? dig.slice(1) : dig;
+  return dig.length >= 4 && tel.includes(buscado);
+}
+
 function columnaDe(p: PedidoMostrador): ColumnaId | null {
   if (p.estado === "anulado") return null;
   const e = p.entrega_ruta;
@@ -419,7 +438,9 @@ export default function PedidosWhatsappPage() {
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 8 } }),
   );
-  const pedidos = lista?.pedidos ?? [];
+  const [busca, setBusca] = useState("");
+  const todos = lista?.pedidos ?? [];
+  const pedidos = busca.trim() ? todos.filter((p) => coincide(p, busca)) : todos;
   // Dentro de cada columna, del más viejo al más nuevo: se atiende por orden de llegada (los cobrados, al revés).
   // En reparto, en el orden de la ruta no se sabe acá: por número de ruta y llegada. Entregados y caja, lo último arriba.
   const porColumna = (c: ColumnaId) =>
@@ -439,7 +460,7 @@ export default function PedidosWhatsappPage() {
     }
   }, []);
   useEffect(() => { void contarPendientes(); }, [contarPendientes, lista]);
-  const paraReparto = pedidos.filter(vaAReparto);
+  const paraReparto = todos.filter(vaAReparto);
 
   async function mover(p: PedidoMostrador, accion: "aprobar_pago" | "a_caja" | "a_preparar" | "despachar") {
     setOcupado(p.id);
@@ -474,7 +495,7 @@ export default function PedidosWhatsappPage() {
     void mover(p, m.accion);
   }
   const anulados = pedidos.filter((p) => columnaDe(p) === null);
-  const elegido = pedidos.find((p) => p.id === abierto) ?? null;
+  const elegido = todos.find((p) => p.id === abierto) ?? null;
 
   return (
     <div className="space-y-4 pb-10">
@@ -497,6 +518,14 @@ export default function PedidosWhatsappPage() {
             <Route className="h-4 w-4" /> Hojas de ruta ({lista.rutas.length})
           </button>
         ) : null}
+        <label className="relative flex min-w-[14rem] flex-1 items-center max-sm:w-full sm:max-w-xs">
+          <Search className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400" />
+          <input
+            type="search" value={busca} onChange={(e) => setBusca(e.target.value)}
+            placeholder="Buscar nombre, teléfono o P-0052"
+            className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-slate-300 focus:bg-white"
+          />
+        </label>
         <div className="ml-auto flex items-center gap-2 max-sm:w-full">
           <button type="button" className={`${BOTON} max-sm:flex-1`} onClick={() => void cargar()} title="Actualizar"><RotateCw className="h-4 w-4" /> <span className="lg:sr-only">Actualizar</span></button>
           <button type="button" className={`${BOTON_PRIMARIO} max-sm:flex-1`} disabled={!paraReparto.length} onClick={() => setArmarRuta(paraReparto.map((p) => p.id))}>
@@ -505,6 +534,12 @@ export default function PedidosWhatsappPage() {
         </div>
       </div>
       {error ? <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : null}
+      {lista && busca.trim() ? (
+        <p className="px-1 text-sm text-slate-600">
+          {pedidos.length ? <><b>{pedidos.length}</b> {pedidos.length === 1 ? "pedido encontrado" : "pedidos encontrados"} para “{busca.trim()}”.</> : <>Ningún pedido coincide con “{busca.trim()}”.</>}
+          <span className="text-slate-400"> El tablero muestra los pedidos abiertos y los de los últimos 7 días.</span>
+        </p>
+      ) : null}
       {!lista && !error ? <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" /> : null}
       {lista ? (
         <>
