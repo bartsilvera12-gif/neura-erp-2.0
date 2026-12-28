@@ -14,7 +14,7 @@
  * después finalizó el chat: Finalizar le devuelve el chat al bot). "Asesor" o el pedido explícito
  * del cliente lo pasan a una persona.
  */
-import { MARCA_AVISO_VENTA } from "@/lib/bot-vendedor/aviso-venta";
+import { MARCA_AVISO_VENTA, MARCA_DEVUELTO_AL_BOT } from "@/lib/bot-vendedor/aviso-venta";
 import { agenciasTSI } from "@/lib/bot-vendedor/transportadoras/tsi";
 import { coordenadasEnTexto, linkDeMaps, lugarDeUbicacion, textoLugar, ubicacionDeLinkMaps } from "@/lib/bot-vendedor/geo";
 import Anthropic from "@anthropic-ai/sdk";
@@ -264,7 +264,8 @@ async function finalizadaDespuesDe(convId: string, desde: string): Promise<boole
     .select("id")
     .eq("conversacion_id", convId)
     .eq("tipo", "nota")
-    .like("contenido", "✅ Conversación finalizada%")
+    // Finalizar la charla o "Mandar a bot" desde la bandeja le devuelven el chat al bot.
+    .or(`contenido.like.✅ Conversación finalizada*,contenido.like.${MARCA_DEVUELTO_AL_BOT}*`)
     .gt("created_at", desde)
     .limit(1);
   return !!data?.length;

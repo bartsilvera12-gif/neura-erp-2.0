@@ -14,7 +14,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeftRight, BadgeCheck, CheckCircle2, ChevronLeft, Hand, Headset, MoreHorizontal, RotateCcw, Tag, UserRound, X } from "lucide-react";
+import { ArrowLeftRight, BadgeCheck, Bot, CheckCircle2, ChevronLeft, Hand, Headset, MoreHorizontal, RotateCcw, Tag, UserRound, X } from "lucide-react";
 import { HojaInferior } from "@/components/HojaInferior";
 import { MenuAcciones, type ItemMenu } from "@/components/MenuAcciones";
 import { ESTADO_CLASE, ESTADO_LABEL, inicial, nombreContacto, telefonoLegible, type FilaBandeja } from "@/modules/conversaciones/dominio";
@@ -42,6 +42,7 @@ export function CabeceraChat({
   onTicket,
   onFinalizar,
   onCerrarVenta,
+  onMandarABot,
   onPrecargarFinalizar,
   onReabrir,
   onFila,
@@ -60,6 +61,8 @@ export function CabeceraChat({
   onFinalizar: () => void;
   /** Aprobar el pago del pedido de WhatsApp y cerrar como venta (solo canales de WhatsApp). */
   onCerrarVenta?: () => void;
+  /** Devolverle el chat al bot vendedor (solo si lo atiende una persona). */
+  onMandarABot?: () => void;
   onPrecargarFinalizar: () => void;
   onReabrir: () => void;
   onFila: (f: FilaBandeja) => void;
@@ -80,6 +83,7 @@ export function CabeceraChat({
   if (conv.prospecto_id) mas.push({ etiqueta: "Ver prospecto en CRM", icono: <ArrowLeftRight className="h-4 w-4" />, onClick: () => router.push(`/crm?p=${conv.prospecto_id}`) });
   if (puedeSoporte) mas.push({ etiqueta: "Cargar ticket de soporte", icono: <Headset className="h-4 w-4" />, onClick: onTicket });
   if (!cerrada && onCerrarVenta) mas.push({ etiqueta: "Cerrar venta", icono: <BadgeCheck className="h-4 w-4" />, onClick: onCerrarVenta, tono: "exito" });
+  if (onMandarABot && !conv.bot_atiende) mas.push({ etiqueta: "Mandar a bot", icono: <Bot className="h-4 w-4" />, onClick: onMandarABot });
   if (!cerrada) {
     mas.push({
       etiqueta: "Finalizar conversación",
@@ -184,6 +188,11 @@ export function CabeceraChat({
             {!cerrada && onCerrarVenta ? (
               <button type="button" disabled={ocupado} onClick={onCerrarVenta} title="Aprobar el pago del pedido y cerrar el chat como venta" className={`${btn} border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100`}>
                 <BadgeCheck className="h-3.5 w-3.5 shrink-0" aria-hidden /> Cerrar venta
+              </button>
+            ) : null}
+            {onMandarABot && !conv.bot_atiende ? (
+              <button type="button" disabled={ocupado} onClick={onMandarABot} title="El bot vuelve a contestar este chat desde el próximo mensaje del cliente" className={`${btn} border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100`}>
+                <Bot className="h-3.5 w-3.5 shrink-0" aria-hidden /> Mandar a bot
               </button>
             ) : null}
             {!cerrada ? (

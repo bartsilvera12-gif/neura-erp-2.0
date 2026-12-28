@@ -215,10 +215,11 @@ const coordenadasCortas = (t: string) => t.replace(/(-?\d{1,3}\.\d{5})\d+\s*,\s*
 const CHIP_BARRA = "inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-slate-700 hover:bg-slate-100 max-sm:flex-1 max-sm:justify-center";
 
 // ── Kanban ───────────────────────────────────────────────────────────────────
-type ColumnaId = "pago" | "revisar" | "preparar" | "encomiendas" | "reparto" | "entregado" | "caja";
+type ColumnaId = "pago" | "revisar" | "sin_ubicacion" | "preparar" | "encomiendas" | "reparto" | "entregado" | "caja";
 const COLUMNAS: { id: ColumnaId; titulo: string; ayuda: string; color: string }[] = [
   { id: "pago", titulo: "Esperando pago", ayuda: "Falta el comprobante. Pasan solos cuando llega.", color: "#f59e0b" },
   { id: "revisar", titulo: "Revisar pago", ayuda: "Llegó el comprobante pero algo no coincide.", color: "#e11d48" },
+  { id: "sin_ubicacion", titulo: "Sin ubicación", ayuda: "Ya pagaron pero no mandaron su ubicación: pedísela por el chat. Pasan solos a Por preparar cuando llega.", color: "#0891b2" },
   { id: "preparar", titulo: "Por preparar", ayuda: "Pago listo: preparalo y mandalo a reparto (o a caja si retira).", color: "#7c3aed" },
   { id: "encomiendas", titulo: "Encomiendas", ayuda: "Pagadas, van por transportadora. Arrastralas a Entregados cuando las despaches.", color: "#d97706" },
   { id: "reparto", titulo: "En reparto", ayuda: "En la hoja de ruta del delivery. Él los marca En camino desde su link.", color: "#2563eb" },
@@ -247,6 +248,13 @@ function coincide(p: PedidoMostrador, q: string): boolean {
 }
 
 function columnaDe(p: PedidoMostrador): ColumnaId | null {
+  const c = columnaBase(p);
+  // Pagado, con nuestro delivery y sin la ubicación del cliente: no puede salir a reparto todavía.
+  if (c === "preparar" && p.whatsapp?.entrega === "envio" && !p.encomienda && !p.whatsapp?.ubicacion?.trim()) return "sin_ubicacion";
+  return c;
+}
+
+function columnaBase(p: PedidoMostrador): ColumnaId | null {
   if (p.estado === "anulado") return null;
   const e = p.entrega_ruta;
   // "Vencido" es de los pedidos de mostrador (quedó en caja de un día para otro): uno de WhatsApp que ya
@@ -275,6 +283,11 @@ const vaAReparto = (p: PedidoMostrador) => columnaDe(p) === "preparar" && p.what
 
 /** Qué pasa al soltar un pedido en otra columna: la acción, o por qué no se puede. */
 function movimiento(p: PedidoMostrador, desde: ColumnaId, hacia: ColumnaId): { accion: "aprobar_pago" | "a_caja" | "a_ruta" | "a_preparar" | "despachar" } | { no: string } {
+  if (hacia === "sin_ubicacion") return { no: "Acá pasan solos los pedidos pagados que todavía no mandaron su ubicación." };
+  if (desde === "sin_ubicacion") {
+    if (hacia === "reparto" || hacia === "preparar") return { no: "Falta la ubicación del cliente: pedísela por el chat. Cuando llega, pasa sola a Por preparar." };
+    desde = "preparar";
+  }
   if (desde === "encomiendas" && hacia === "entregado") return { accion: "despachar" };
   if (desde === "encomiendas") return { no: "Es una encomienda: va por transportadora. Cuando la despaches, arrastrala a Entregados." };
   if (hacia === "encomiendas") return { no: "A Encomiendas pasan solas las encomiendas pagadas." };

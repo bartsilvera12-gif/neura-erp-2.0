@@ -26,7 +26,8 @@ type Ruta = {
   comentario?: string | null;
 };
 type Ganancia = { monto: number; entregas: number };
-type Pagina = { nombre: string; tienda: string; rutas: Ruta[]; ganancias?: { hoy: Ganancia; semana: Ganancia; mes: Ganancia; total: Ganancia } };
+type EnMano = { hoy: string; inicio: number; retiro: number; devolucion: number; entregado: number; en_mano: number; control: boolean };
+type Pagina = { nombre: string; tienda: string; rutas: Ruta[]; ganancias?: { hoy: Ganancia; semana: Ganancia; mes: Ganancia; total: Ganancia }; stock?: EnMano | null };
 export type FuenteDelivery = { tipo: "ruta" | "repartidor"; token: string };
 const urlDe = (f: FuenteDelivery) => `/api/publico/${f.tipo}/${f.token}`;
 
@@ -225,6 +226,14 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
         {/* Lo ganado con los envíos: hoy (con lo que falta), la semana, el mes o el total. */}
         {ganado || porGanar || pag.ganancias?.total.monto ? (
           <Ganancias ganado={ganado} entregadasHoy={entregadasHoy} porGanar={porGanar} ganancias={pag.ganancias} />
+        ) : null}
+
+        {/* Retiros del local (receta 206): cuánto retiró hoy, cuánto entregó y cuánto le queda en mano. */}
+        {fuente.tipo === "repartidor" && pag.stock ? (
+          <Retiros
+            token={fuente.token} stock={pag.stock} sugerido={Math.max(0, totalCargar - pag.stock.en_mano)}
+            tienda={pag.tienda} repartidor={pag.nombre} ruta={actual?.numero ?? null} onCambio={cargar}
+          />
         ) : null}
 
         {/* Comentarios de la tienda para la ruta (receta 204). */}
@@ -661,5 +670,82 @@ function ConstanciaRetiro({ tienda, repartidor, ruta, cantidad, onCerrar }: {
         </button>
       </div>
     </div>
+  );
+}
+
+/**
+ * Tarjeta de retiros (receta 206): el delivery anota cuántos productos retira del local (o devuelve).
+ * Lo entregado sale solo de sus entregas, y lo que le queda en mano pasa al día siguiente.
+ */
+function Retiros({ token, stock, sugerido, tienda, repartidor, ruta, onCambio }: {
+  token: string; stock: EnMano; sugerido: number; tienda: string; repartidor: string; ruta: number | null; onCambio: () => Promise<void> | void;
+}) {
+  const [abierto, setAbierto] = useState<null | "retiro" | "devolucion">(null);
+  const [n, setN] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [constancia, setConstancia] = useState<number | null>(null);
+  const abrir = (t: "retiro" | "devolucion") => {
+    setAbierto(t);
+    setError(null);
+    setN(t === "retiro" ? Math.max(1, sugerido) : Math.max(1, stock.en_mano));
+  };
+  const guardar = async () => {
+    if (!abierto) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/api/publico/repartidor/${token}`, { method: "POST", body: JSON.stringify({ accion: abierto, cantidad: n }) });
+      const fue = abierto;
+      setAbierto(null);
+      await onCambio();
+      if (fue === "retiro") setConstancia(n);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/60">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-slate-500"><Package className="h-4 w-4 text-[var(--brand)]" /> Retiros de hoy</h2>
+        {stock.inicio ? <span className="text-xs text-slate-500">Arrancaste con {stock.inicio}</span> : null}
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+        <div className="rounded-2xl bg-slate-50 p-2.5"><p className="text-2xl font-extrabold tabular-nums text-slate-900">{stock.retiro}</p><p className="text-[11px] text-slate-500">retiraste</p></div>
+        <div className="rounded-2xl bg-slate-50 p-2.5"><p className="text-2xl font-extrabold tabular-nums text-slate-900">{stock.entregado}</p><p className="text-[11px] text-slate-500">entregaste</p></div>
+        <div className="rounded-2xl bg-[color-mix(in_srgb,var(--brand)_12%,white)] p-2.5"><p className="text-2xl font-extrabold tabular-nums text-[var(--brand)]">{stock.en_mano}</p><p className="text-[11px] text-slate-600">te quedan</p></div>
+      </div>
+      {stock.devolucion ? <p className="mt-2 text-xs text-slate-500">Devolviste {stock.devolucion} al local.</p> : null}
+      {abierto ? (
+        <div className="mt-3 rounded-2xl border border-slate-200 p-3">
+          <p className="text-sm font-semibold text-slate-800">{abierto === "retiro" ? "¿Cuántos retirás del local?" : "¿Cuántos devolvés al local?"}</p>
+          <div className="mt-2 flex items-center justify-center gap-4">
+            <button onClick={() => setN((x) => Math.max(1, x - 1))} aria-label="Uno menos" className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-600 active:bg-slate-200"><Minus className="h-5 w-5" /></button>
+            <span className="min-w-[3ch] text-center text-4xl font-extrabold tabular-nums text-slate-900">{n}</span>
+            <button onClick={() => setN((x) => Math.min(1000, x + 1))} aria-label="Uno más" className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-600 active:bg-slate-200"><Plus className="h-5 w-5" /></button>
+          </div>
+          {error ? <p className="mt-2 text-sm text-rose-700">{error}</p> : null}
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button onClick={() => setAbierto(null)} className="rounded-2xl border border-slate-200 py-2.5 text-sm font-semibold text-slate-600">Cancelar</button>
+            <button disabled={busy} onClick={() => void guardar()} className="flex items-center justify-center gap-2 rounded-2xl bg-[var(--brand)] py-2.5 text-sm font-bold text-white disabled:opacity-60">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Guardar
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
+          <button onClick={() => abrir("retiro")} className="flex items-center justify-center gap-2 rounded-2xl bg-[var(--brand)] py-3 text-sm font-bold text-white active:opacity-90">
+            <Package className="h-4 w-4" /> Anotar retiro{sugerido ? ` (${sugerido})` : ""}
+          </button>
+          <button onClick={() => abrir("devolucion")} disabled={!stock.en_mano} className="rounded-2xl border border-slate-200 px-4 text-sm font-semibold text-slate-600 disabled:opacity-40">Devolví</button>
+        </div>
+      )}
+      <p className="mt-2 text-[11px] text-slate-400">Lo que te sobra queda anotado para mañana.</p>
+      {constancia != null ? (
+        <ConstanciaRetiro tienda={tienda} repartidor={repartidor} ruta={ruta} cantidad={constancia} onCerrar={() => setConstancia(null)} />
+      ) : null}
+    </section>
   );
 }

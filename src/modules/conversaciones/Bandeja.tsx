@@ -38,6 +38,9 @@ import { useWhatsappOmnicanal } from "@/modules/conversaciones/abrir-whatsapp";
 
 /** Cliente con Omnicanal simple (WhatsApp por QR): sin la pestaña del bot ni respuestas rápidas. */
 const SIMPLE = clienteConfig.omnicanalSimple === true;
+/** Sin pestañas de asesor (Mías / Sin asignar / Todas / Cerradas): "Asesores" es todo lo que atiende una persona. */
+const UNICA = clienteConfig.bandejaUnica === true;
+const VISTA_ASESOR: Vista = UNICA ? "todas" : "mias";
 
 const ModalNuevoMensaje = dynamic(() => import("@/modules/conversaciones/ModalNuevoMensaje").then((m) => m.ModalNuevoMensaje), { ssr: false });
 const ModalRespuestas = dynamic(() => import("@/modules/conversaciones/ModalRespuestas").then((m) => m.ModalRespuestas), { ssr: false });
@@ -57,9 +60,9 @@ export function Bandeja() {
   const presencia = usePresencia();
   const [opciones, setOpciones] = useState<OpcionesBandeja | null>(null);
   const [errorOpciones, setErrorOpciones] = useState<string | null>(null);
-  const [vista, setVista] = useState<Vista>("mias");
+  const [vista, setVista] = useState<Vista>(VISTA_ASESOR);
   // Al volver de "Bot" a los asesores, la pestaña que estaba.
-  const vistaAsesor = useRef<Vista>("mias");
+  const vistaAsesor = useRef<Vista>(VISTA_ASESOR);
   useEffect(() => {
     if (vista !== "bot") vistaAsesor.current = vista;
   }, [vista]);
@@ -79,7 +82,7 @@ export function Bandeja() {
   useEffect(() => {
     try {
       const v = localStorage.getItem(CLAVE_VISTA);
-      if (esVista(v) && !(SIMPLE && v === "bot")) setVista(v);
+      if (esVista(v) && !(SIMPLE && v === "bot") && !(UNICA && v !== "bot" && v !== "todas")) setVista(v);
     } catch {
       /* sin storage */
     }
@@ -231,7 +234,7 @@ export function Bandeja() {
           ))}
         </div>
         )}
-        {conBot ? null : (
+        {conBot || UNICA ? null : (
         <ScrollHorizontal
           role="tablist"
           ariaLabel="Vistas de la bandeja"

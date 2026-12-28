@@ -12,6 +12,7 @@ import { randomBytes } from "node:crypto";
 import { systemClient } from "@/lib/supabase/clients";
 import { avisarAlCliente } from "@/lib/bot-vendedor/bot";
 import { etiquetaPedido } from "@/modules/pedidos-mostrador/tipos";
+import { anotarRetiro, enManoRepartidor, type EnMano } from "@/lib/entregas/retiros";
 
 const db = () => systemClient();
 export const TOKEN_ENTREGA_RE = /^[0-9a-f]{48}$/;
@@ -711,6 +712,8 @@ export type PaginaRepartidor = {
   nombre: string; tienda: string; rutas: RutaPublica[];
   /** Lo que ganó con los envíos de lo que entregó: hoy, esta semana (desde el lunes), este mes y en total. */
   ganancias?: { hoy: Ganancia; semana: Ganancia; mes: Ganancia; total: Ganancia };
+  /** Receta 206: lo que retiró hoy del local, lo que entregó y lo que tiene en mano (null sin la receta). */
+  stock?: EnMano | null;
 };
 
 /** La página fija del delivery de una ruta (/delivery/<token>), o null si la ruta no tiene delivery con página. */
@@ -742,7 +745,15 @@ export async function paginaRepartidor(tk: string): Promise<PaginaRepartidor | n
   const rutas = (await Promise.all(((data ?? []) as { token: string }[]).map((r) => rutaPorToken(r.token))))
     .filter((r): r is NonNullable<typeof r> => !!r)
     .map(({ id: _i, empresa_id: _e, repartidor_id: _r, ...pub }) => pub);
-  return { nombre: rep.nombre, tienda: await nombreTienda(rep.empresa_id), rutas, ganancias: await gananciasRepartidor(rep.id) };
+  const stock = await enManoRepartidor(rep.empresa_id, rep.id).catch(() => null);
+  return { nombre: rep.nombre, tienda: await nombreTienda(rep.empresa_id), rutas, ganancias: await gananciasRepartidor(rep.id), stock };
+}
+
+/** El delivery anota desde su página que retiró (o devolvió) productos del local (receta 206). */
+export async function anotarRetiroDelivery(tk: string, tipo: "retiro" | "devolucion", cantidad: number, nota: string | null): Promise<string | null> {
+  const rep = await repartidorPorToken(tk);
+  if (!rep) return "Delivery no encontrado";
+  return anotarRetiro({ empresaId: rep.empresa_id, repartidorId: rep.id, tipo, cantidad, nota, origen: "delivery", usuarioNombre: rep.nombre });
 }
 
 /** Lo ganado por un delivery con los envíos de sus entregas (el envío lo paga el cliente al recibir). */

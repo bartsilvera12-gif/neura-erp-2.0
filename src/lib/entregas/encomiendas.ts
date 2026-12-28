@@ -33,15 +33,21 @@ const COLS = "id, numero, creado_at, estado, cliente_nombre, contacto_telefono, 
 export async function encomiendasDelDia(empresaId: string, fecha: string): Promise<FilaEncomienda[]> {
   const desde = new Date(`${fecha}T00:00:00-03:00`);
   const hasta = new Date(desde.getTime() + 86_400_000);
-  return leer(empresaId, (q) => q.gte("creado_at", desde.toISOString()).lt("creado_at", hasta.toISOString()));
+  return (await leer(empresaId, (q) => q.gte("creado_at", desde.toISOString()).lt("creado_at", hasta.toISOString()))).filter(completa);
 }
 
 /** Encomiendas que todavía no se despacharon (de los últimos 60 días, de cualquier fecha). */
 export async function encomiendasPendientes(empresaId: string): Promise<FilaEncomienda[]> {
   const desde = new Date(Date.now() - 60 * 86_400_000).toISOString();
   const filas = await leer(empresaId, (q) => q.gte("creado_at", desde));
-  return filas.filter((f) => !f.despachada_at);
+  return filas.filter((f) => !f.despachada_at && completa(f));
 }
+
+/**
+ * Lista para la transportadora: solo las pagadas y con los datos que pide (nombre, cédula y ciudad).
+ * Las que no (ej. P-0059, 27/12: sin comprobante) siguen en el tablero hasta completarse.
+ */
+const completa = (f: FilaEncomienda) => f.pagado && !!f.nombre.trim() && !!f.cedula.trim() && !!f.ciudad.trim();
 
 /** Marca (o desmarca) una encomienda como despachada. Devuelve un error legible o null. */
 export async function marcarDespachada(empresaId: string, pedidoId: string, despachada: boolean, quien: string | null): Promise<string | null> {

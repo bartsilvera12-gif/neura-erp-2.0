@@ -4,7 +4,7 @@
 import { useCallback, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Bot, Hand, Paperclip } from "lucide-react";
-import { accionConversacion, pedirCatalogoCierre, tomarDeBot } from "@/modules/conversaciones/api";
+import { accionConversacion, mandarABot, pedirCatalogoCierre, tomarDeBot } from "@/modules/conversaciones/api";
 import { nombreContacto, type FilaBandeja, type Mensaje, type OpcionesBandeja } from "@/modules/conversaciones/dominio";
 import { useHilo } from "@/modules/conversaciones/useHilo";
 import { CabeceraChat } from "@/modules/conversaciones/CabeceraChat";
@@ -121,6 +121,12 @@ export function PanelChat({
         onTicket={() => setVentana("ticket")}
         onFinalizar={() => setVentana("finalizar")}
         onCerrarVenta={conv.canal_tipo === "whatsapp" ? () => setVentana("venta") : undefined}
+        onMandarABot={conv.canal_tipo === "whatsapp" && conv.estado !== "cerrada" ? () =>
+          void correr(async () => {
+            const f = await mandarABot(conv.id);
+            onAviso("Listo: el bot vuelve a contestar este chat");
+            return f;
+          }) : undefined}
         onPrecargarFinalizar={() => void pedirCatalogoCierre().catch(() => {})}
         onReabrir={() => void correr(() => accionConversacion(conv.id, { accion: "reabrir" }))}
         onFila={onFila}

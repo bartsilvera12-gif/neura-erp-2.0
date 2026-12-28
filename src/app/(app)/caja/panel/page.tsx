@@ -22,6 +22,7 @@ const TARJETAS: TarjetaPanel[] = [
   { href: "/caja/pedidos-whatsapp", titulo: "Pedidos de WhatsApp", imagen: "/omnicanal/conversaciones-chat-dueno.webp", color: "150 40% 20%", posicion: "50% 45%" },
   // Foto prestada (logística) hasta tener una propia.
   { href: "/caja/deliverys", titulo: "Deliverys en vivo", imagen: "/inventario/traslados-autoelevador.webp", color: "220 45% 22%", posicion: "50% 50%" },
+  { href: "/caja/retiros", titulo: "Retiros del delivery", imagen: "/inventario/categorias-cajas.webp", color: "190 50% 22%", posicion: "50% 50%" },
   // Receta 170: Envíos. Foto prestada (logística de traslados) hasta tener una propia.
   { href: "/caja/envios", titulo: "Envíos", imagen: "/inventario/traslados-autoelevador.webp", color: "190 45% 22%", posicion: "50% 50%" },
 ];

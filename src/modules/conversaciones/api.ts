@@ -77,6 +77,10 @@ export const accionConversacion = (id: string, a: AccionConversacion) =>
 export const tomarDeBot = (id: string) =>
   apiFetch<{ fila: FilaBandeja }>(`${B}/${id}/tomar`, { method: "POST" }).then((r) => r.fila);
 
+/** El asesor le devuelve el chat al bot vendedor: vuelve a contestar desde el próximo mensaje del cliente. */
+export const mandarABot = (id: string) =>
+  apiFetch<{ fila: FilaBandeja }>(`${B}/${id}/bot`, { method: "POST" }).then((r) => r.fila);
+
 export type CatalogoCierre = {
   familias: { id: string; nombre: string; subestados: { id: string; nombre: string; comportamiento: string | null }[] }[];
   clasificaciones: { codigo: string; tipo_codigo: string; nombre: string; sla_horas: number | null }[];

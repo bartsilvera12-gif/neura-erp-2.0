@@ -90,4 +90,6 @@ export type ClienteConfig = {
   nombreApp?: string;
   /** Omnicanal solo para chatear uno a uno (WhatsApp por QR): sin la bandeja del bot, plantillas ni respuestas rápidas. */
   omnicanalSimple?: boolean;
+  /** Bandeja sin las pestañas Mías / Sin asignar / Todas / Cerradas: "Asesores" muestra todos los chats abiertos que atiende una persona (y "Bot", los del bot). */
+  bandejaUnica?: boolean;
 };
