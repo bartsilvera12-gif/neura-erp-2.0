@@ -331,7 +331,7 @@ async function imagenDelChat(m: FilaMsg): Promise<Anthropic.Beta.BetaImageBlockP
   }
 }
 
-async function historia(convId: string): Promise<{ mensajes: Anthropic.Beta.BetaMessageParam[]; ultimoEntrante: string | null }> {
+async function historia(convId: string, alFinal: string | null = null): Promise<{ mensajes: Anthropic.Beta.BetaMessageParam[]; ultimoEntrante: string | null }> {
   // Un chat finalizado desde la bandeja arranca de cero: la charla de antes (otro pedido, otro catálogo) no se relee.
   const desde = await ultimaFinalizada(convId);
   let q = db()
@@ -342,6 +342,10 @@ async function historia(convId: string): Promise<{ mensajes: Anthropic.Beta.Beta
   if (desde) q = q.gt("created_at", desde);
   const { data } = await q.order("created_at", { ascending: false }).limit(HISTORIA);
   const filas = ((data ?? []) as FilaMsg[]).reverse();
+  // Un mensaje del cliente que llegó mientras el bot mandaba su respuesta pero con hora de WhatsApp anterior
+  // a ella: se pone al final, así el bot lo contesta (si no, parece ya contestado y queda sin respuesta).
+  const tarde = alFinal ? filas.findIndex((m) => m.id === alFinal && !m.from_me) : -1;
+  if (tarde >= 0) filas.push(...filas.splice(tarde, 1));
   // La última foto que mandó el cliente (de la última media hora) va como imagen: así el bot ve qué
   // producto es ("¿este tienen?") en vez de pedirle el nombre.
   const fotoReciente = [...filas].reverse().find(
@@ -1099,11 +1103,16 @@ async function esperarRafaga(convId: string): Promise<void> {
   }
 }
 
-/** ¿Entró un mensaje del cliente después de `ultimo` (el último que vio el bot)? */
-async function entranteNuevo(convId: string, ultimo: string | null): Promise<boolean> {
+/** El último mensaje del cliente en el chat. */
+async function ultimoEntranteId(convId: string): Promise<string | null> {
   const { data } = await db().from("chat_mensajes").select("id").eq("conversacion_id", convId).eq("from_me", false)
     .not("tipo", "in", "(nota,sistema,reaccion)").order("created_at", { ascending: false }).limit(1);
-  const id = (data?.[0] as { id: string } | undefined)?.id ?? null;
+  return (data?.[0] as { id: string } | undefined)?.id ?? null;
+}
+
+/** ¿Entró un mensaje del cliente después de `ultimo` (el último que vio el bot)? */
+async function entranteNuevo(convId: string, ultimo: string | null): Promise<boolean> {
+  const id = await ultimoEntranteId(convId);
   return !!id && id !== ultimo;
 }
 
@@ -1609,11 +1618,13 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
     // Mensajes que llegan mientras el bot piensa: se contestan en la vuelta siguiente (hasta 3).
     let respondio = false;
     let atendido: string | null = null;
+    let tardio: string | null = null;
     for (let vuelta = 0; vuelta < 4; vuelta++) {
       // Mucha gente manda en ráfaga ("ubicación" + "Ricardo Rodríguez"): si el último mensaje acaba de
       // llegar, se esperan 5 s para leer todo y contestar junto.
       await esperarRafaga(conv.id);
-      const { mensajes, ultimoEntrante } = await historia(conv.id);
+      const { mensajes, ultimoEntrante } = await historia(conv.id, tardio);
+      tardio = null;
       if (!mensajes.length || mensajes[mensajes.length - 1].role !== "user" || ultimoEntrante === atendido) break;
       atendido = ultimoEntrante;
       s.turnos_dia += 1;
@@ -1654,6 +1665,10 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
           await cerrarPorVenta(conv, cierre.etiqueta, "pago y entrega completos");
           break;
         }
+        // Entró algo del cliente justo mientras salía la respuesta (pasó el 28/12 a las 22:42: la ubicación
+        // llegó 1 s antes que la respuesta que se la pedía y quedó sin contestar): otra vuelta con eso al final.
+        const nuevo = await ultimoEntranteId(conv.id);
+        if (nuevo && nuevo !== ultimoEntrante) tardio = nuevo;
       } else if (ctx.envios > 0) {
         respondio = true;
       } else if (!respondio) {
