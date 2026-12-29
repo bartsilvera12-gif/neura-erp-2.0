@@ -852,8 +852,13 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
       };
     }
     case "agencia_tsi_cercana": {
-      const u = s.datos.ubicacion?.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
-      return agenciasTSI(u ? [Number(u[1]), Number(u[2])] : null, str("ciudad") || null);
+      // Si nombra una ciudad que no es la de la ubicación guardada, la ubicación es vieja: antes se
+      // buscaba por ella y a Loma Plata (Chaco) le salían las agencias de Limpio (P-0058, 29/12).
+      const ciudad = str("ciudad");
+      const lugar = plano(s.datos.ubicacion_lugar ?? "");
+      const vieja = !!ciudad && !!lugar && !lugar.includes(plano(ciudad).split(" ")[0]);
+      const u = vieja ? null : s.datos.ubicacion?.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+      return agenciasTSI(u ? [Number(u[1]), Number(u[2])] : null, ciudad || null);
     }
     case "completar_entrega": {
       // El último pedido de esta charla que todavía no salió a reparto.

@@ -38,7 +38,7 @@ export function agenciasTSI(punto: [number, number] | null, ciudad: string | nul
   const q = ciudad ? norm(ciudad) : "";
   const porNombre = q ? AGENCIAS.filter((a) => norm(a.n) === q || norm(a.n).startsWith(`${q} `) || q.startsWith(norm(a.n))) : [];
   const centro: [number, number] | null = punto ?? porNombre.find((a) => a.p)?.p ?? null;
-  if (!centro && !porNombre.length) return { error: "No encontré esa ciudad en la lista de TSI. Pedile la ubicación 📍 para buscar la agencia más cercana." };
+  if (!centro && !porNombre.length) return { error: "TSI no tiene esa ciudad en su lista. Si no sabés dónde queda, pedile la ubicación 📍. Si queda donde TSI no llega (por ejemplo el Chaco: Loma Plata, Filadelfia, Neuland), decile que nuestro delivery es solo en Central y preguntale si tiene alguna transportadora que llegue a su ciudad, para mandárselo por esa. No lo pases a una persona por esto." };
   const fisicas = AGENCIAS.filter((a) => a.t !== "puerta" && a.p);
   const cercanas = centro ? [...fisicas].sort((a, b) => km(centro, a.p!) - km(centro, b.p!)).slice(0, 2) : porNombre.filter((a) => a.t !== "puerta").slice(0, 2);
   // Localidad con entrega en la puerta (la del nombre, o la más cercana si está a menos de 8 km).
