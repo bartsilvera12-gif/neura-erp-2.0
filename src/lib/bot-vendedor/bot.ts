@@ -70,6 +70,8 @@ export type EntranteVendedor = {
   archivoTardio?: boolean;
   /** Por QR: el texto de una foto (o archivo) cuyo archivo todavía no llegó: se contesta cuando llegue. */
   media_pendiente?: boolean;
+  /** Mandar a bot: el mensaje del cliente quedó antes del aviso "te paso con una persona"; va al final de la charla. */
+  reubicar?: boolean;
 };
 
 // ── Lecturas ─────────────────────────────────────────────────────────────────
@@ -1640,7 +1642,7 @@ export async function botVendedor(e: EntranteVendedor): Promise<{ respondio: boo
     // Mensajes que llegan mientras el bot piensa: se contestan en la vuelta siguiente (hasta 3).
     let respondio = false;
     let atendido: string | null = null;
-    let tardio: string | null = null;
+    let tardio: string | null = e.reubicar ? e.mensaje_id : null;
     for (let vuelta = 0; vuelta < 4; vuelta++) {
       // Mucha gente manda en ráfaga ("ubicación" + "Ricardo Rodríguez"): si el último mensaje acaba de
       // llegar, se esperan 5 s para leer todo y contestar junto.
@@ -1908,14 +1910,19 @@ async function seguirProspecto(p: { id: string; etapa: keyof typeof PLAN_SEGUIMI
  */
 export async function contestarPendiente(convId: string, canalId: string | null = null, ahora = Date.now(), minEsperaMs = 30_000): Promise<boolean> {
   const { data: ult } = await db().from("chat_mensajes").select("id, from_me, tipo, contenido, media_path, media_mime, created_at")
-    .eq("conversacion_id", convId).not("tipo", "in", "(nota,sistema,reaccion)").order("created_at", { ascending: false }).limit(1);
-  const m = ((ult ?? []) as { id: string; from_me: boolean; tipo: string; contenido: string | null; media_path: string | null; media_mime: string | null; created_at: string }[])[0];
+    .eq("conversacion_id", convId).not("tipo", "in", "(nota,sistema,reaccion)").order("created_at", { ascending: false }).limit(4);
+  const filas = (ult ?? []) as { id: string; from_me: boolean; tipo: string; contenido: string | null; media_path: string | null; media_mime: string | null; created_at: string }[];
+  // Mandar a bot (minEsperaMs 0): si lo último es el aviso del bot "te paso con una persona", lo que
+  // quedó sin contestar es el mensaje del cliente de antes (Gabriel, 29/12: volvió al bot y no pasó nada).
+  let i = 0;
+  if (minEsperaMs === 0) while (i < filas.length - 1 && filas[i].from_me && /te paso con una persona/i.test(filas[i].contenido ?? "")) i++;
+  const m = filas[i];
   if (!m || m.from_me || ahora - Date.parse(m.created_at) < minEsperaMs) return false;
   // Foto o audio cuyo archivo todavía no llegó: lo contesta la llegada del archivo.
   if (!m.media_path && ["imagen", "documento", "audio", "video"].includes(m.tipo)) return false;
   const conv = await leerConv(convId);
   if (!conv?.canal?.activo || (canalId && conv.canal.id !== canalId)) return false;
-  const r = await botVendedor({ conversacion_id: convId, mensaje_id: m.id, tipo: m.tipo, contenido: m.contenido, media_path: m.media_path, media_mime: m.media_mime });
+  const r = await botVendedor({ conversacion_id: convId, mensaje_id: m.id, tipo: m.tipo, contenido: m.contenido, media_path: m.media_path, media_mime: m.media_mime, reubicar: i > 0 });
   if (!r.respondio) return false;
   // Si en esa respuesta pasó el chat a una persona, va a los asesores (no a la vista "Bot"):
   // pasó con el chat de David Ávalos (28/12), que quedó en "Bot" con la etiqueta "Pide asesor".
