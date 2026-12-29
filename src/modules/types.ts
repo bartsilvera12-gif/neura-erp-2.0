@@ -92,4 +92,10 @@ export type ClienteConfig = {
   omnicanalSimple?: boolean;
   /** Bandeja sin las pestañas Mías / Sin asignar / Todas / Cerradas: "Asesores" muestra todos los chats abiertos que atiende una persona (y "Bot", los del bot). */
   bandejaUnica?: boolean;
+  /**
+   * Inicio: panel "Ventas del bot de WhatsApp" (solo quien ve reportes financieros): ventas pagadas de hoy y del mes,
+   * utilidad (por unidad vendida), lo que gasta el bot (mensajes × costo estimado) y la ganancia real; también lo que
+   * costaría el bot vendido a un cliente (costo + recargo). Sin esto, el Inicio de siempre.
+   */
+  panelBot?: { utilidadPorUnidad: number; costoPorMensaje?: number; recargoCliente?: number };
 };

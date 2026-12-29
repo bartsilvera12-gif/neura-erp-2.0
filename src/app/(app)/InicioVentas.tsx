@@ -25,6 +25,7 @@ import { BarrasH, Columnas, DeltaTexto, Dona, Leyenda, SERIES, C_ANTERIOR, color
 import { corto, diaLargo, mayuscula, diaSemana, gs, num, pct, variacion } from "@/components/graficos/formato";
 import { Kpi, Tarjeta, useReporte } from "@/modules/reportes/ui";
 import type { Dashboard } from "@/modules/reportes/tipos";
+import { PanelBot } from "./PanelBot";
 
 export function InicioVentas() {
   const router = useRouter();
@@ -82,6 +83,9 @@ export function InicioVentas() {
       />
 
       {error ? <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">No se pudo cargar el resumen: {error}</div> : null}
+
+      {/* Clientes con bot vendedor (ej. Multitodo): sus ventas, la utilidad y lo que gasta el bot, arriba de todo. */}
+      {clienteConfig.panelBot && veReportes ? <PanelBot /> : null}
 
       {!d ? (
         <div className="space-y-4">
