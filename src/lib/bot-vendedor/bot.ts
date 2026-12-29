@@ -477,6 +477,15 @@ async function pedidosDelChat(convId: string): Promise<PedidoChat[]> {
         : ver?.ok
           ? "transferencia, pago VERIFICADO (pedido confirmado)"
           : `transferencia, mandó comprobante pero NO se pudo verificar${ver?.motivos?.length ? ` (${ver.motivos.join("; ")})` : ""}: el equipo lo está REVISANDO. No le digas que está confirmado, que llegó la plata ni cuándo se entrega: decile que alguien del equipo lo revisa y le confirma por acá apenas lo vea`;
+    // Un pedido anulado o vencido ya no existe: antes el bot lo veía como "RESERVADO… Estado: anulado",
+    // le prometía al cliente cambiarle la ubicación y, al no poder, lo pasaba a una persona (P-0058, 29/12).
+    if (p.estado === "anulado" || p.estado === "vencido") {
+      return {
+        etiqueta,
+        estado: p.estado,
+        texto: `- *${etiqueta}* (creado ${hace}): ${items}. ANULADO (no se pagó a tiempo): ya NO existe, no se puede modificar ni completar y no lo nombres como vigente. Si el cliente lo quiere igual (cambiar ubicación o ciudad, pagar, mandar el comprobante), armá un pedido NUEVO: agregá los mismos productos al carrito, pedí lo que falte para la entrega (si su ciudad no está en la tabla de nuestro delivery, va por encomienda) y registralo con confirmar_pedido. No lo pases a una persona por esto.`,
+      };
+    }
     return {
       etiqueta,
       estado: p.estado,
@@ -861,7 +870,7 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
           .order("creado_at", { ascending: false }).limit(1));
       }
       const p = ((ult ?? []) as { id: string; numero: number; nota: string | null; direccion: string | null }[])[0];
-      if (!p) return { error: "No hay un pedido registrado en esta charla para completar." };
+      if (!p) return { error: "No hay un pedido vigente para completar (si el último está ANULADO, ya no existe). Armá un pedido NUEVO: agregá los productos al carrito, pedí lo que falte para la entrega y registralo con confirmar_pedido. No lo pases a una persona por esto." };
       const cambios: Record<string, unknown> = { updated_at: new Date().toISOString() };
       if (str("nombre")) cambios.cliente_nombre = str("nombre").slice(0, 120);
       const dir = [str("direccion"), s.datos.ubicacion && s.datos.ubicacion_lugar ? `Ubicación en el mapa: ${s.datos.ubicacion_lugar}` : ""].filter(Boolean).join(" · ");
@@ -894,6 +903,14 @@ async function ejecutar(ctx: Ctx, nombre: string, input: Record<string, unknown>
     }
     case "pasar_a_humano": {
       ctx.fin = true;
+      // El motivo queda como nota interna en el chat (antes se perdía y no se sabía por qué lo pasó).
+      const motivo = str("motivo").slice(0, 500);
+      if (motivo) {
+        await db().from("chat_mensajes").insert({
+          empresa_id: conv.empresa_id, conversacion_id: conv.id, from_me: true, tipo: "nota", estado_entrega: "enviado",
+          contenido: `🤖 El bot lo pasó a una persona: ${motivo}`,
+        }).then(({ error }) => { if (error) console.error("[bot-vendedor] nota de pase", error.message); });
+      }
       // Si ya le dijo con sus palabras que lo pasa con alguien, no se repite el aviso de fábrica.
       await pasarAHumano(conv, s, ctx.envios > 0 ? null : "Listo, te paso con una persona del equipo. En breve te responden por acá. 🙌");
       return { ok: true };
