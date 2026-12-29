@@ -1,6 +1,7 @@
 /**
  * Mandar al bot un chat que atiende una persona: el bot vendedor vuelve a contestar desde el próximo
- * mensaje del cliente (sin finalizar la charla: carrito y pedido en curso siguen).
+ * mensaje del cliente (sin finalizar la charla: carrito y pedido en curso siguen). Si el cliente ya
+ * escribió y nadie le contestó, el bot le contesta en el momento.
  *   POST /api/conversaciones/[id]/bot → { fila }
  * Deja la nota "🤖 Devuelto al bot" en el hilo: el bot ignora lo que escribió una persona antes de esa nota.
  */
@@ -9,6 +10,7 @@ import { ok, ERR } from "@/lib/api/responses";
 import { systemClient } from "@/lib/supabase/clients";
 import { idConversacion, leerResumen } from "@/modules/conversaciones/server";
 import { MARCA_DEVUELTO_AL_BOT } from "@/lib/bot-vendedor/aviso-venta";
+import { contestarPendiente } from "@/lib/bot-vendedor/bot";
 
 export const dynamic = "force-dynamic";
 
@@ -33,5 +35,7 @@ export const POST = withTenant(async (ctx, req) => {
     conversacion_id: id, from_me: true, tipo: "nota", estado_entrega: "enviado", autor_usuario_id: ctx.usuarioId,
     contenido: `${MARCA_DEVUELTO_AL_BOT} por ${ctx.nombre}: el bot vuelve a contestar.`,
   });
+  // Lo que el cliente escribió y quedó sin contestar, el bot lo contesta ya (sin esperar al rescate).
+  void contestarPendiente(id, null, Date.now(), 0).catch((e) => console.error("[conversaciones] mandar al bot: contestar", (e as Error).message));
   return ok({ fila: await leerResumen(ctx.db, id) });
 });

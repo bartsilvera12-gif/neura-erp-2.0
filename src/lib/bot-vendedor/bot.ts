@@ -1865,6 +1865,29 @@ async function seguirProspecto(p: { id: string; etapa: keyof typeof PLAN_SEGUIMI
   return "enviado";
 }
 
+/**
+ * Si el último mensaje del chat es del cliente y nadie lo contestó, se lo pasa al bot (que decide como
+ * siempre). Lo usan el rescate y "Mandar a bot", para que conteste en el momento lo que quedó pendiente.
+ */
+export async function contestarPendiente(convId: string, canalId: string | null = null, ahora = Date.now(), minEsperaMs = 30_000): Promise<boolean> {
+  const { data: ult } = await db().from("chat_mensajes").select("id, from_me, tipo, contenido, media_path, media_mime, created_at")
+    .eq("conversacion_id", convId).not("tipo", "in", "(nota,sistema,reaccion)").order("created_at", { ascending: false }).limit(1);
+  const m = ((ult ?? []) as { id: string; from_me: boolean; tipo: string; contenido: string | null; media_path: string | null; media_mime: string | null; created_at: string }[])[0];
+  if (!m || m.from_me || ahora - Date.parse(m.created_at) < minEsperaMs) return false;
+  // Foto o audio cuyo archivo todavía no llegó: lo contesta la llegada del archivo.
+  if (!m.media_path && ["imagen", "documento", "audio", "video"].includes(m.tipo)) return false;
+  const conv = await leerConv(convId);
+  if (!conv?.canal?.activo || (canalId && conv.canal.id !== canalId)) return false;
+  const r = await botVendedor({ conversacion_id: convId, mensaje_id: m.id, tipo: m.tipo, contenido: m.contenido, media_path: m.media_path, media_mime: m.media_mime });
+  if (!r.respondio) return false;
+  // Si en esa respuesta pasó el chat a una persona, va a los asesores (no a la vista "Bot"):
+  // pasó con el chat de David Ávalos (28/12), que quedó en "Bot" con la etiqueta "Pide asesor".
+  const { data: ses } = await db().from("bot_vendedor_sesiones").select("paso").eq("conversacion_id", convId).maybeSingle();
+  await db().from("chat_conversaciones").update({ bot_atiende: (ses as { paso?: string } | null)?.paso !== "humano" }).eq("id", convId);
+  console.info("[bot-vendedor] se contestó un chat que había quedado sin respuesta", convId);
+  return true;
+}
+
 // ── Rescate: chats que quedaron sin respuesta ────────────────────────────────
 /**
  * Un reinicio del servidor (cada deploy) o un error corta la respuesta que el bot estaba armando y ese
@@ -1886,23 +1909,7 @@ export async function rescatarSinRespuesta(): Promise<number> {
         .order("created_at", { ascending: false }).limit(200);
       const convs = [...new Set(((recientes ?? []) as { conversacion_id: string }[]).map((r) => r.conversacion_id))];
       for (const convId of convs) {
-        const { data: ult } = await db().from("chat_mensajes").select("id, from_me, tipo, contenido, media_path, media_mime, created_at")
-          .eq("conversacion_id", convId).not("tipo", "in", "(nota,sistema,reaccion)").order("created_at", { ascending: false }).limit(1);
-        const m = ((ult ?? []) as { id: string; from_me: boolean; tipo: string; contenido: string | null; media_path: string | null; media_mime: string | null; created_at: string }[])[0];
-        if (!m || m.from_me || ahora - Date.parse(m.created_at) < 30_000) continue;
-        // Foto o audio cuyo archivo todavía no llegó: lo contesta la llegada del archivo.
-        if (!m.media_path && ["imagen", "documento", "audio", "video"].includes(m.tipo)) continue;
-        const conv = await leerConv(convId);
-        if (!conv?.canal?.activo || (cfg.canal_id && conv.canal.id !== cfg.canal_id)) continue;
-        const r = await botVendedor({ conversacion_id: convId, mensaje_id: m.id, tipo: m.tipo, contenido: m.contenido, media_path: m.media_path, media_mime: m.media_mime });
-        if (r.respondio) {
-          rescatados += 1;
-          // Si en esa respuesta pasó el chat a una persona, va a los asesores (no a la vista "Bot"):
-          // pasó con el chat de David Ávalos (28/12), que quedó en "Bot" con la etiqueta "Pide asesor".
-          const { data: ses } = await db().from("bot_vendedor_sesiones").select("paso").eq("conversacion_id", convId).maybeSingle();
-          await db().from("chat_conversaciones").update({ bot_atiende: (ses as { paso?: string } | null)?.paso !== "humano" }).eq("id", convId);
-          console.info("[bot-vendedor] rescate: se contestó un chat que había quedado sin respuesta", convId);
-        }
+        if (await contestarPendiente(convId, cfg.canal_id, ahora)) rescatados += 1;
       }
     }
   } catch (e) {
