@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * Resumen por día del WhatsApp de ventas, en Caja › Pedidos de WhatsApp: cuántos chats cayeron, cuántas
- * ventas se pagaron y la conversión de cada día, con el Excel para descargar.
+ * Resumen por día del WhatsApp de ventas: cuántos chats cayeron, cuántas ventas se pagaron y la conversión
+ * de cada día, con el Excel para descargar. Como ventana (Caja › Pedidos de WhatsApp) o como pantalla
+ * propia (módulo "Resumen WhatsApp", /resumen-whatsapp).
  */
 import { useCallback, useEffect, useState } from "react";
 import { BarChart3, Download, FileText, Loader2, X } from "lucide-react";
@@ -65,7 +66,7 @@ function Grafico({ dias }: { dias: Dia[] }) {
   );
 }
 
-export function ResumenDiario({ onClose }: { onClose: () => void }) {
+export function ResumenDiario({ onClose, enPagina }: { onClose?: () => void; enPagina?: boolean }) {
   const [n, setN] = useState(7);
   // Día elegido en la tabla (por defecto, hoy): abajo se listan sus ventas con el comprobante.
   const [dia, setDia] = useState<string | null>(null);
@@ -100,9 +101,17 @@ export function ResumenDiario({ onClose }: { onClose: () => void }) {
   const diaSel = dia ?? hoy?.fecha ?? null;
   const tot = (dias ?? []).reduce((a, d) => ({ chats: a.chats + d.chats, ventas: a.ventas + d.ventas, monto: a.monto + d.monto }), { chats: 0, ventas: 0, monto: 0 });
 
-  return (
-    <CapaModal onClose={onClose}>
-      <div className={`w-full max-w-5xl ${ALTO_MAX_MODAL} space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl`} onClick={(e) => e.stopPropagation()}>
+  const envolver = (hijos: React.ReactNode) => enPagina
+    ? <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">{hijos}</div>
+    : (
+      <CapaModal onClose={onClose ?? (() => {})}>
+        <div className={`w-full max-w-5xl ${ALTO_MAX_MODAL} space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl`} onClick={(e) => e.stopPropagation()}>{hijos}</div>
+      </CapaModal>
+    );
+
+  return envolver(
+      <>
+        {enPagina ? null : (
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="flex items-center gap-2 text-base font-bold text-slate-900"><BarChart3 className="h-5 w-5 text-[var(--brand)]" /> Resumen por día</p>
@@ -110,6 +119,7 @@ export function ResumenDiario({ onClose }: { onClose: () => void }) {
           </div>
           <button type="button" onClick={onClose} className="rounded-full p-1 text-slate-400 hover:text-slate-700" aria-label="Cerrar"><X className="h-5 w-5" /></button>
         </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           {[7, 14, 30].map((x) => (
             <button key={x} type="button" onClick={() => setN(x)}
@@ -173,8 +183,7 @@ export function ResumenDiario({ onClose }: { onClose: () => void }) {
             </p>
           </>
         ) : null}
-      </div>
-    </CapaModal>
+      </>,
   );
 }
 
