@@ -7,7 +7,6 @@ import type { Modulo } from "@/modules/types";
 import { clienteConfig } from "@/cliente.config";
 import { moduloClientes } from "@/modules/clientes/module";
 import { moduloCaja } from "@/modules/caja/module";
-import { moduloResumenWhatsapp } from "@/modules/pedidos-mostrador/module-resumen";
 import { moduloInventario } from "@/modules/inventario/module";
 import { moduloReportes } from "@/modules/reportes/module";
 import { moduloGastosEmpresariales } from "@/modules/compras/module";
@@ -44,7 +43,6 @@ const TODOS: Modulo[] = [
   moduloAgenda,
   moduloProyectos,
   moduloCaja,
-  moduloResumenWhatsapp,
   moduloSorteos,
   moduloInmobiliaria,
   moduloGimnasio,

@@ -20,8 +20,6 @@ import { formatGs } from "@/modules/caja/lib";
 import { BOTON, BOTON_PRIMARIO } from "@/modules/rrhh/ui";
 import { ArmarRuta, Deliverys, HojasDeRuta } from "@/modules/pedidos-mostrador/RutasDelivery";
 import { Encomiendas } from "@/modules/pedidos-mostrador/Encomiendas";
-import { ResumenDiario } from "@/modules/pedidos-mostrador/ResumenDiario";
-import { clienteConfig } from "@/cliente.config";
 import { ESTADOS_PEDIDO_MOSTRADOR, type HojaDeRuta, type Repartidor, type PedidoMostrador } from "@/modules/pedidos-mostrador/tipos";
 
 type Lista = { ahora: string; pedidos: PedidoMostrador[]; rutas?: HojaDeRuta[]; repartidores?: Repartidor[] };
@@ -577,7 +575,6 @@ export default function PedidosWhatsappPage() {
   const [verDeliverys, setVerDeliverys] = useState(false);
   const [verEncomiendas, setVerEncomiendas] = useState<"dia" | "pendientes" | null>(null);
   const [nPendientes, setNPendientes] = useState<number | null>(null);
-  const [verResumen, setVerResumen] = useState(false);
   const contarPendientes = useCallback(async () => {
     try {
       setNPendientes((await apiFetch<{ filas: unknown[] }>("/api/pedidos-mostrador/whatsapp/encomiendas?pendientes=1")).filas.length);
@@ -664,8 +661,8 @@ export default function PedidosWhatsappPage() {
           </button>
         </div>
         <div className="flex flex-wrap items-center gap-1 border-t border-slate-100 px-2 py-1.5">
-          {/* Con el módulo Resumen WhatsApp encendido, el resumen queda aparte (su propio ítem del menú). */}
-          {clienteConfig.modulos.includes("resumen-whatsapp") ? null : <button type="button" className={CHIP_BARRA} onClick={() => setVerResumen(true)}><BarChart3 className="h-4 w-4" /> Resumen por día</button>}
+          {/* El resumen por día está aparte: Caja › Resumen WhatsApp. */}
+          <Link href="/caja/resumen-whatsapp" className={CHIP_BARRA}><BarChart3 className="h-4 w-4" /> Resumen por día</Link>
           <Link href="/caja/deliverys" className={CHIP_BARRA}><MapPin className="h-4 w-4" /> Deliverys en vivo</Link>
           <button type="button" className={CHIP_BARRA} onClick={() => setVerEncomiendas("pendientes")}>
             <Package className="h-4 w-4" /> Encomiendas pendientes{nPendientes ? <span className="rounded-full bg-amber-100 px-1.5 text-xs font-bold text-amber-800">{nPendientes}</span> : null}
@@ -714,7 +711,6 @@ export default function PedidosWhatsappPage() {
           </>
           )}
           <HojasDeRuta rutas={lista.rutas ?? []} onCambio={() => void cargar()} onDeliverys={() => setVerDeliverys(true)} />
-          {verResumen ? <ResumenDiario onClose={() => setVerResumen(false)} /> : null}
           {verEncomiendas ? <Encomiendas pendientes={verEncomiendas === "pendientes"} onClose={() => setVerEncomiendas(null)} onCambio={() => void contarPendientes()} /> : null}
           {verDeliverys ? <Deliverys repartidores={lista.repartidores ?? []} onClose={() => setVerDeliverys(false)} onCambio={() => void cargar()} /> : null}
           {armarRuta ? (

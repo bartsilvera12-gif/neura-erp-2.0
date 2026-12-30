@@ -28,6 +28,8 @@ export const moduloCaja: Modulo = {
     { label: "Pedidos", href: "/caja/pedidos", permiso: "pedidos_mostrador", funcion: "pedidos" },
     // Receta 172: los pedidos que toma el bot vendedor por WhatsApp (se preparan y se envían a caja).
     { label: "Pedidos de WhatsApp", href: "/caja/pedidos-whatsapp", permiso: "pedidos_mostrador", funcion: "pedidos", roles: ["ADMIN", "SUPERVISOR", "CAJERO"], palabras: ["bot", "pedidos online", "envios", "delivery", "comprobante"] },
+    // Resumen por día del WhatsApp de ventas: chats, ventas pagadas, conversión y quién compró.
+    { label: "Resumen WhatsApp", href: "/caja/resumen-whatsapp", permiso: "pedidos_mostrador", funcion: "pedidos", roles: ["ADMIN", "SUPERVISOR", "CAJERO"], palabras: ["resumen por dia", "conversion", "chats", "ventas del bot", "comprobantes"] },
     // Control del reparto: mapa en vivo de los deliverys y el detalle de sus entregas.
     { label: "Deliverys en vivo", href: "/caja/deliverys", permiso: "pedidos_mostrador", funcion: "pedidos", roles: ["ADMIN", "SUPERVISOR", "CAJERO"], palabras: ["delivery", "mapa", "reparto", "hoja de ruta", "gps", "tony"] },
     // Retiros del delivery (receta 206): cuánto retira del local, entrega y le queda en mano.

@@ -3,7 +3,7 @@
 /**
  * Resumen por día del WhatsApp de ventas: cuántos chats cayeron, cuántas ventas se pagaron y la conversión
  * de cada día, con el Excel para descargar. Como ventana (Caja › Pedidos de WhatsApp) o como pantalla
- * propia (módulo "Resumen WhatsApp", /resumen-whatsapp).
+ * propia (Caja › Resumen WhatsApp, /caja/resumen-whatsapp).
  */
 import { useCallback, useEffect, useState } from "react";
 import { BarChart3, Download, FileText, Loader2, X } from "lucide-react";
