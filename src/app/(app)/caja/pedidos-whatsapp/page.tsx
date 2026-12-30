@@ -9,7 +9,7 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { BarChart3, Bike, CheckCircle2, ChevronDown, Columns3, List, Loader2, Package, MapPin, MessageCircle, Receipt, Route, RotateCw, Search, Send, Store, TriangleAlert, Truck, X } from "lucide-react";
+import { Bike, CheckCircle2, ChevronDown, Columns3, List, Loader2, Package, MapPin, MessageCircle, Receipt, Route, RotateCw, Search, Send, Store, TriangleAlert, Truck, X } from "lucide-react";
 import { ALTO_MAX_MODAL, CapaModal } from "@/components/CapaModal";
 import { DndContext, DragOverlay, PointerSensor, TouchSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { apiFetch } from "@/lib/api/client-fetch";
@@ -662,7 +662,6 @@ export default function PedidosWhatsappPage() {
         </div>
         <div className="flex flex-wrap items-center gap-1 border-t border-slate-100 px-2 py-1.5">
           {/* El resumen por día está aparte: Caja › Resumen WhatsApp. */}
-          <Link href="/caja/resumen-whatsapp" className={CHIP_BARRA}><BarChart3 className="h-4 w-4" /> Resumen por día</Link>
           <Link href="/caja/deliverys" className={CHIP_BARRA}><MapPin className="h-4 w-4" /> Deliverys en vivo</Link>
           <button type="button" className={CHIP_BARRA} onClick={() => setVerEncomiendas("pendientes")}>
             <Package className="h-4 w-4" /> Encomiendas pendientes{nPendientes ? <span className="rounded-full bg-amber-100 px-1.5 text-xs font-bold text-amber-800">{nPendientes}</span> : null}
