@@ -2,7 +2,7 @@
  * Resumen por día del WhatsApp de ventas — Caja › Pedidos de WhatsApp › Resumen por día.
  *   GET ?dias=30          → { dias: DiaResumen[] } (del más nuevo al más viejo)
  *   GET ?dias=30&excel=1  → .xlsx
- *   GET ?ventas=YYYY-MM-DD[&hasta=YYYY-MM-DD] → { ventas }: cada venta pagada ese día (o en el rango, hasta
+ *   GET ?ventas=YYYY-MM-DD[&hasta=YYYY-MM-DD][&excel=1] → { ventas } (o el .xlsx de esa lista): cada venta pagada ese día (o en el rango, hasta
  *        92 días), con sus comprobantes (links firmados), de la más nueva a la más vieja
  */
 import { withTenant } from "@/lib/api/with-tenant";
@@ -23,6 +23,24 @@ export const GET = withTenant(
       if (Date.parse(hasta) - Date.parse(fecha) > 92 * 86_400_000) return fail("Elegí un rango de hasta 3 meses", 400);
       try {
         const ventas = await ventasDelDia(ctx.empresaId, fecha, (paths) => firmarAdjuntosChat(ctx.empresaId, paths), hasta);
+        if (q.get("excel")) {
+          const fmt = (iso: string) => new Date(iso).toLocaleString("es-PY", { timeZone: "America/Asuncion", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+          const xlsx = buildXlsx([
+            hoja("Ventas", ventas, [
+              { header: "Pedido", value: (v) => v.etiqueta, width: 9 },
+              { header: "Fecha de pago", value: (v) => fmt(v.pagado_at), width: 17 },
+              { header: "Cliente", value: (v) => v.cliente, width: 26 },
+              { header: "Teléfono", value: (v) => v.telefono, width: 14 },
+              { header: "Ciudad", value: (v) => v.ciudad, width: 20 },
+              { header: "Tipo de entrega", value: (v) => v.tipo_entrega, width: 22 },
+              { header: "Cantidad", value: (v) => v.cantidad, width: 9 },
+              { header: "Monto (Gs)", value: (v) => v.total, width: 13 },
+              { header: "Entrega", value: (v) => v.estado_entrega, width: 18 },
+              { header: "Validación", value: (v) => (v.aprobado_a_mano ? "A mano" : "Bot"), width: 11 },
+            ]),
+          ]);
+          return new Response(xlsx as unknown as BodyInit, { status: 200, headers: xlsxHeaders(`Ventas_whatsapp_${fecha}${hasta !== fecha ? `_al_${hasta}` : ""}`) });
+        }
         return ok({ ventas }, { headers: { "Cache-Control": "no-store" } });
       } catch (e) {
         console.error("[resumen whatsapp] ventas", (e as Error).message);

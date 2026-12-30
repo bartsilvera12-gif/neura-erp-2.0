@@ -193,6 +193,15 @@ type Venta = {
   /** Todas las fotos o PDF que mandó para pagar (la última primero). */
   comprobantes?: { url: string; es_pdf: boolean; descargar?: string }[];
   ciudad?: string; tipo_entrega?: string;
+  cantidad?: number; estado_entrega?: string; conversacion_id?: string | null;
+};
+const POR_PAGINA = 50;
+/** Color de la etiqueta de entrega. */
+const COLOR_ENTREGA: Record<string, string> = {
+  "Entregado": "bg-emerald-100 text-emerald-800", "Despachada": "bg-emerald-100 text-emerald-800", "Cobrado": "bg-emerald-100 text-emerald-800",
+  "En reparto": "bg-blue-100 text-blue-800", "En caja": "bg-sky-100 text-sky-800",
+  "Por preparar": "bg-violet-100 text-violet-800", "Por despachar": "bg-amber-100 text-amber-800",
+  "Sin ubicación": "bg-cyan-100 text-cyan-800", "No entregado": "bg-rose-100 text-rose-700",
 };
 const fotosDe = (v: Venta): { url: string; es_pdf: boolean; descargar?: string }[] =>
   v.comprobantes?.length ? v.comprobantes : v.comprobante_url ? [{ url: v.comprobante_url, es_pdf: v.comprobante_es_pdf }] : [];
@@ -209,6 +218,19 @@ function VentasDelDia({ fecha }: { fecha: string }) {
   const [ventas, setVentas] = useState<Venta[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [grande, setGrande] = useState<Venta | null>(null);
+  const [pagina, setPagina] = useState(0);
+  const [bajando, setBajando] = useState(false);
+  useEffect(() => { setPagina(0); }, [desde, hasta, buscar]);
+  async function excel() {
+    setBajando(true);
+    try {
+      await descargarArchivo(`/api/pedidos-mostrador/whatsapp/resumen?ventas=${desde}&hasta=${hasta < desde ? desde : hasta}&excel=1`, `Ventas_whatsapp_${desde}${hasta !== desde ? `_al_${hasta}` : ""}.xlsx`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBajando(false);
+    }
+  }
   useEffect(() => {
     let vivo = true;
     setVentas(null);
@@ -231,6 +253,9 @@ function VentasDelDia({ fecha }: { fecha: string }) {
   const fechaCorta = (iso: string) => new Date(iso).toLocaleDateString("es-PY", { timeZone: "America/Asuncion", day: "2-digit", month: "2-digit" });
   const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-PY", { timeZone: "America/Asuncion", hour: "2-digit", minute: "2-digit", hour12: false });
   const total = visibles.reduce((a, v) => a + v.total, 0);
+  const unidades = visibles.reduce((a, v) => a + (v.cantidad ?? 0), 0);
+  const paginas = Math.max(1, Math.ceil(visibles.length / POR_PAGINA));
+  const enPagina = visibles.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA);
   const BORDE = "border-[color-mix(in_srgb,var(--brand)_22%,white)]";
   const montoGs = (n: number) => <>{Math.round(n).toLocaleString("es-PY")} <span className="text-slate-500">₲</span></>;
   return (
@@ -261,13 +286,29 @@ function VentasDelDia({ fecha }: { fecha: string }) {
               className="mt-1 block min-h-11 w-full rounded-xl border border-slate-200 px-3 text-sm text-slate-700" />
           </label>
         </div>
-        <p className="mt-3 text-sm text-slate-500">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-slate-500">
           Ventas {varios ? `del ${etiquetaDia(desde)} al ${etiquetaDia(hasta)}` : <>del <span className="capitalize">{etiquetaDia(desde, true)}</span></>}
-          {visibles.length ? <> · <b className="text-slate-800">{visibles.length} {visibles.length === 1 ? "venta" : "ventas"}</b> · <b className="text-slate-800">{gs(total)}</b></> : null}
+          {visibles.length ? <> · <b className="text-slate-800">{visibles.length} {visibles.length === 1 ? "venta" : "ventas"}</b> · <b className="text-slate-800">{unidades} {unidades === 1 ? "pendrive" : "pendrives"}</b> · <b className="text-slate-800">{gs(total)}</b></> : null}
         </p>
+        <button type="button" className={BOTON} onClick={() => void excel()} disabled={bajando || !ventas?.length}>
+          {bajando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Excel de estas ventas
+        </button>
+        </div>
       </div>
 
       {error ? <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p> : null}
+
+      {/* Páginas (de a 50) */}
+      {paginas > 1 ? (
+        <div className="flex flex-wrap items-center gap-3 text-sm text-slate-600">
+          <span>Mostrando página {pagina + 1} de {paginas} · {visibles.length} ventas · hasta {POR_PAGINA} por página</span>
+          <div className="flex gap-2">
+            {pagina > 0 ? <button type="button" className={BOTON} onClick={() => setPagina((x) => x - 1)}>← Anterior</button> : null}
+            {pagina < paginas - 1 ? <button type="button" className={BOTON} onClick={() => setPagina((x) => x + 1)}>Siguiente →</button> : null}
+          </div>
+        </div>
+      ) : null}
 
       {/* Quién compró */}
       <div className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${BORDE}`}>
@@ -277,33 +318,37 @@ function VentasDelDia({ fecha }: { fecha: string }) {
           <p className="px-5 py-8 text-sm text-slate-500">{q ? "Ninguna venta coincide con la búsqueda." : varios ? "En esas fechas no hubo ventas pagadas." : "Ese día no hubo ventas pagadas."}</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] text-[15px]">
+            <table className="w-full min-w-[1080px] text-[14px]">
               <thead className="text-left text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-                <tr className="border-b border-slate-100">
-                  <th className="px-5 py-4">N° pedido</th>
-                  <th className="px-4 py-4">Fecha</th>
-                  <th className="px-4 py-4">Cliente</th>
-                  <th className="px-4 py-4">Teléfono</th>
-                  <th className="px-4 py-4">Ciudad</th>
-                  <th className="px-4 py-4">Entrega</th>
-                  <th className="px-4 py-4 text-right">Monto</th>
-                  <th className="px-4 py-4">Comprobante</th>
-                  <th className="px-5 py-4">Validación</th>
+                <tr className="whitespace-nowrap border-b border-slate-100">
+                  <th className="px-4 py-4">N° pedido</th>
+                  <th className="px-3 py-4">Fecha</th>
+                  <th className="px-3 py-4">Cliente</th>
+                  <th className="px-3 py-4">Teléfono</th>
+                  <th className="px-3 py-4">Ciudad</th>
+                  <th className="px-3 py-4">Tipo</th>
+                  <th className="px-3 py-4 text-right">Cantidad</th>
+                  <th className="px-3 py-4 text-right">Monto</th>
+                  <th className="px-3 py-4">Comprobante</th>
+                  <th className="px-3 py-4">Validación</th>
+                  <th className="px-3 py-4">Entrega</th>
+                  <th className="px-4 py-4">Chat</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {visibles.map((v) => {
+                {enPagina.map((v) => {
                   const fotos = fotosDe(v);
                   return (
                     <tr key={v.pedido_id} className="align-middle transition hover:bg-slate-50/70">
-                      <td className="whitespace-nowrap px-5 py-5 font-bold tabular-nums text-slate-900">{v.etiqueta}</td>
-                      <td className="whitespace-nowrap px-4 py-5 tabular-nums text-slate-700">{fechaCorta(v.pagado_at)}<span className="block text-xs text-slate-400">{hora(v.pagado_at)} h</span></td>
-                      <td className="px-4 py-5 text-slate-900">{v.cliente}</td>
-                      <td className="whitespace-nowrap px-4 py-5 font-mono text-[14px] tabular-nums text-slate-700">{v.telefono || "—"}</td>
-                      <td className="px-4 py-5 text-slate-700">{v.ciudad || "—"}</td>
-                      <td className="whitespace-nowrap px-4 py-5 text-slate-700">{v.tipo_entrega ?? v.entrega}</td>
-                      <td className="whitespace-nowrap px-4 py-5 text-right tabular-nums text-slate-900">{montoGs(v.total)}</td>
-                      <td className="px-4 py-5">
+                      <td className="whitespace-nowrap px-4 py-5 font-bold tabular-nums text-slate-900">{v.etiqueta}</td>
+                      <td className="whitespace-nowrap px-3 py-5 tabular-nums text-slate-700">{fechaCorta(v.pagado_at)}<span className="block text-xs text-slate-400">{hora(v.pagado_at)} h</span></td>
+                      <td className="px-3 py-5 text-slate-900">{v.cliente}</td>
+                      <td className="whitespace-nowrap px-3 py-5 font-mono text-[13px] tabular-nums text-slate-700">{v.telefono || "—"}</td>
+                      <td className="px-3 py-5 text-slate-700">{v.ciudad || "—"}</td>
+                      <td className="max-w-[150px] px-3 py-5 text-slate-700">{v.tipo_entrega ?? v.entrega}</td>
+                      <td className="whitespace-nowrap px-3 py-5 text-right tabular-nums text-slate-900">{v.cantidad ?? "—"}</td>
+                      <td className="whitespace-nowrap px-3 py-5 text-right tabular-nums text-slate-900">{montoGs(v.total)}</td>
+                      <td className="px-3 py-5">
                         {fotos.length ? (
                           <div className="flex items-center gap-2.5">
                             <button type="button" onClick={() => setGrande(v)} title="Ver" className="relative flex h-12 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200 hover:ring-[var(--brand)]">
@@ -324,10 +369,18 @@ function VentasDelDia({ fecha }: { fecha: string }) {
                           </div>
                         ) : <span className="text-xs text-slate-400">Sin foto</span>}
                       </td>
-                      <td className="px-5 py-5">
-                        <span className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ${v.aprobado_a_mano ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>
+                      <td className="px-3 py-5">
+                        <span className={`inline-flex items-center whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ${v.aprobado_a_mano ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>
                           {v.aprobado_a_mano ? "A mano" : "Bot"}
                         </span>
+                      </td>
+                      <td className="px-3 py-5">
+                        {v.estado_entrega ? (
+                          <span className={`inline-flex items-center whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ${COLOR_ENTREGA[v.estado_entrega] ?? "bg-slate-100 text-slate-700"}`}>{v.estado_entrega}</span>
+                        ) : "—"}
+                      </td>
+                      <td className="px-4 py-5">
+                        {v.conversacion_id ? <a href={`/conversaciones?c=${v.conversacion_id}`} className="font-semibold text-[var(--brand)] hover:underline">Abrir</a> : <span className="text-slate-400">—</span>}
                       </td>
                     </tr>
                   );

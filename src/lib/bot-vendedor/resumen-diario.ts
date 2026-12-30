@@ -11,6 +11,7 @@
  * Solo servidor (cliente de sistema: quien llama valida el permiso).
  */
 import { systemClient } from "@/lib/supabase/clients";
+import { entregasDePedidos } from "@/lib/entregas/rutas";
 
 export type DiaResumen = {
   fecha: string; chats: number; nuevos: number; mensajes: number; pedidos: number; ventas: number; monto: number; conversion: number | null;
@@ -86,6 +87,11 @@ export type VentaDelDia = {
   comprobantes: { url: string; es_pdf: boolean; descargar: string }[];
   /** Ciudad de entrega y tipo ("Delivery", "Encomienda TSI", "Retira") por separado, para la tabla. */
   ciudad: string; tipo_entrega: string;
+  /** Unidades del pedido (suma de los ítems). */
+  cantidad: number;
+  /** Cómo va la entrega: "Por preparar", "Sin ubicación", "En reparto", "Entregado", "No entregado", "Despachada", "En caja", "Cobrado". */
+  estado_entrega: string;
+  conversacion_id: string | null;
 };
 
 /** Las ventas pagadas un día (hora de Paraguay), con el comprobante de cada una para verlo. */
@@ -96,7 +102,7 @@ export async function ventasDelDia(
   // Un día o un rango (desde `fecha` hasta `hastaFecha`, inclusive; hora de Paraguay).
   const desde = new Date(`${fecha}T00:00:00-03:00`);
   const hasta = new Date(new Date(`${hastaFecha}T00:00:00-03:00`).getTime() + 86_400_000);
-  const cols = "id, numero, cliente_nombre, contacto_telefono, total, estado, entrega, nota, creado_at, comprobante_at, comprobante_path, comprobante_mime, comprobante_lectura, conversacion_id";
+  const cols = "id, numero, cliente_nombre, contacto_telefono, total, estado, entrega, nota, ubicacion, creado_at, comprobante_at, comprobante_path, comprobante_mime, comprobante_lectura, conversacion_id, items:pedido_mostrador_items(cantidad)";
   // Pagado ese día: por la fecha del comprobante (o de carga si no hay); se traen 7 días antes por si se cargó antes.
   const leer = (c: string) => db.from("pedidos_mostrador").select(c).eq("empresa_id", empresaId).eq("origen", "whatsapp").neq("estado", "anulado")
     .gte("creado_at", new Date(desde.getTime() - 7 * 86_400_000).toISOString()).lt("creado_at", hasta.toISOString()).order("comprobante_at");
@@ -107,7 +113,7 @@ export async function ventasDelDia(
     id: string; numero: number; cliente_nombre: string | null; contacto_telefono: string | null; total: number | string; estado: string; entrega: string | null;
     nota: string | null; creado_at: string; comprobante_at: string | null; comprobante_path: string | null; comprobante_mime: string | null;
     comprobante_lectura: { verificacion?: { ok?: boolean; manual?: boolean } } | null; encomienda?: { transportadora?: string; ciudad?: string } | null;
-    conversacion_id: string | null;
+    conversacion_id: string | null; ubicacion: string | null; items: { cantidad: number | string }[] | null;
   };
   const dia = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Asuncion" });
   const ventas = ((data ?? []) as unknown as F[]).filter((p) => {
@@ -128,6 +134,25 @@ export async function ventasDelDia(
   }
   const todos = [...ventas.map((p) => p.comprobante_path), ...[...extras.values()].flat().map((x) => x.path)].filter((x): x is string => !!x);
   const urls = await firmar(todos);
+  // Cómo va la entrega: hoja de ruta del delivery (receta 196) y entregado a mano (receta 207, si existe).
+  const rutas = await entregasDePedidos(empresaId, ventas.map((p) => p.id)).catch(() => new Map());
+  const aMano = new Set<string>();
+  if (ventas.length) {
+    const { data: em, error: eEm } = await db.from("pedidos_mostrador").select("id").in("id", ventas.map((p) => p.id)).not("entregado_at", "is", null);
+    if (!eEm) for (const x of (em ?? []) as { id: string }[]) aMano.add(x.id);
+  }
+  const estadoEntrega = (p: F): string => {
+    if (aMano.has(p.id)) return "Entregado";
+    const r = rutas.get(p.id);
+    if (r?.estado === "entregado") return "Entregado";
+    if (r && (r.estado === "asignado" || r.estado === "en_camino")) return "En reparto";
+    if (p.encomienda) return (p.encomienda as { despachada_at?: string | null }).despachada_at ? "Despachada" : "Por despachar";
+    if (p.estado === "cobrado") return "Cobrado";
+    if (r?.estado === "no_entregado") return "No entregado";
+    if (p.estado === "en_caja" && p.entrega !== "envio") return "En caja";
+    if (p.entrega === "envio" && !p.ubicacion?.trim()) return "Sin ubicación";
+    return "Por preparar";
+  };
   return ventas.map((p) => {
     const tel = (p.contacto_telefono ?? "").replace(/^595/, "0");
     const ciudad = (p.nota ?? "").match(/Ciudad según mapa:\s*([^.(·]+)/i)?.[1]?.trim();
@@ -160,6 +185,9 @@ export async function ventasDelDia(
         });
       })(),
       ciudad: ciudadEntrega, tipo_entrega: tipoEntrega,
+      cantidad: (p.items ?? []).reduce((a, x) => a + (Number(x.cantidad) || 0), 0),
+      estado_entrega: estadoEntrega(p),
+      conversacion_id: p.conversacion_id,
     };
   });
 }
