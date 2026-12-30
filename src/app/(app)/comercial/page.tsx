@@ -9,6 +9,7 @@
  */
 import { PanelModulo, hslDeMarca, type TarjetaPanel } from "@/components/ui/PanelModulo";
 import { clienteConfig } from "@/cliente.config";
+import { TARJETAS_WHATSAPP } from "@/modules/caja/tarjetas-whatsapp";
 
 const TARJETAS: TarjetaPanel[] = [
   { href: "/clientes", titulo: "Clientes", imagen: "/comercial/clientes-fichero-contactos.webp", color: hslDeMarca(clienteConfig.color), posicion: "60% 25%" },
@@ -27,7 +28,7 @@ export default function PanelComercialPage() {
       kicker="Comercial"
       titulo="Comercial"
       subtitulo="Clientes y prospectos, cotizaciones, planes mensuales y la agenda."
-      tarjetas={TARJETAS}
+      tarjetas={clienteConfig.whatsappEnComercial ? [...TARJETAS, ...TARJETAS_WHATSAPP] : TARJETAS}
       vacio="No tenés pantallas de Comercial habilitadas."
     />
   );

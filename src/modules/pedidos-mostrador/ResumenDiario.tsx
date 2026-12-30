@@ -14,7 +14,7 @@ import { BOTON } from "@/modules/rrhh/ui";
 
 type Dia = { fecha: string; chats: number; nuevos: number; mensajes: number; pedidos: number; ventas: number; monto: number; conversion: number | null };
 
-const COLOR_CHATS = "#94a3b8";
+const COLOR_CHATS = "#cbd5e1";
 const COLOR_VENTAS = "#16a34a";
 const gs = (n: number) => `Gs ${Math.round(n).toLocaleString("es-PY")}`;
 const pct = (c: number | null) => (c == null ? "—" : `${(c * 100).toLocaleString("es-PY", { maximumFractionDigits: 1 })}%`);
@@ -35,32 +35,55 @@ function Tarjeta({ titulo, valor, detalle, color }: { titulo: string; valor: str
   );
 }
 
-/** Barras planas: chats (gris) y ventas (verde) por día, del más viejo al más nuevo. */
+/**
+ * Chats y ventas por día, del más viejo al más nuevo. Cada día es un grupo de dos columnas anchas con su
+ * número arriba; abajo el día y la conversión. Las ventas son pocas al lado de los chats: el número arriba
+ * de cada barra es lo que se lee, no la altura.
+ */
 function Grafico({ dias }: { dias: Dia[] }) {
   const orden = [...dias].reverse();
   const max = Math.max(1, ...orden.map((d) => d.chats));
+  const ALTO = 170;
+  const h = (v: number) => (v ? Math.max(4, (v / max) * ALTO) : 0);
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3">
-      <div className="mb-2 flex items-center gap-4 text-xs text-slate-600">
-        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: COLOR_CHATS }} /> Chats</span>
-        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: COLOR_VENTAS }} /> Ventas</span>
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-slate-900">Chats y ventas por día</p>
+        <div className="flex items-center gap-4 text-xs text-slate-600">
+          <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: COLOR_CHATS }} /> Chats</span>
+          <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: COLOR_VENTAS }} /> Ventas</span>
+        </div>
       </div>
-      <div className="flex h-40 items-end gap-1">
+      <div className="relative">
+        {/* Líneas guía */}
+        {[1, 0.5].map((f) => (
+          <div key={f} className="pointer-events-none absolute inset-x-0 border-t border-dashed border-slate-100" style={{ bottom: 22 + f * ALTO }} />
+        ))}
+        <div className="relative flex items-end gap-2 sm:gap-3" style={{ height: ALTO + 22 }}>
+          {orden.map((d) => (
+            <div key={d.fecha} className="group flex min-w-0 flex-1 flex-col items-center justify-end">
+              <div className="flex w-full items-end justify-center gap-1">
+                <div className="flex w-1/2 max-w-[34px] flex-col items-center justify-end">
+                  <span className="mb-1 text-[11px] font-semibold tabular-nums text-slate-500">{d.chats || ""}</span>
+                  <div className="w-full rounded-t-md transition group-hover:opacity-90" style={{ height: h(d.chats), background: COLOR_CHATS }} />
+                </div>
+                <div className="flex w-1/2 max-w-[34px] flex-col items-center justify-end">
+                  <span className="mb-1 text-[11px] font-bold tabular-nums" style={{ color: COLOR_VENTAS }}>{d.ventas || ""}</span>
+                  <div className="w-full rounded-t-md transition group-hover:opacity-90" style={{ height: h(d.ventas), background: COLOR_VENTAS }} />
+                </div>
+              </div>
+              <div className="h-[22px] w-full border-t border-slate-200" />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="flex gap-2 sm:gap-3">
         {orden.map((d) => (
-          <div key={d.fecha} className="group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end">
-            <div className="flex h-full w-full items-end justify-center gap-px">
-              <div className="w-1/2 max-w-3 rounded-t-sm" style={{ height: `${(d.chats / max) * 100}%`, background: COLOR_CHATS }} />
-              <div className="w-1/2 max-w-3 rounded-t-sm" style={{ height: `${(d.ventas / max) * 100}%`, background: COLOR_VENTAS }} />
-            </div>
-            <div className="pointer-events-none absolute bottom-full z-10 mb-1 hidden whitespace-nowrap rounded-lg bg-slate-900 px-2 py-1 text-xs text-white group-hover:block">
-              {etiquetaDia(d.fecha, true)} · {d.chats} chats · {d.ventas} ventas · {pct(d.conversion)}
-            </div>
+          <div key={d.fecha} className="min-w-0 flex-1 text-center">
+            <p className="truncate text-xs font-medium capitalize text-slate-700">{etiquetaDia(d.fecha, orden.length <= 14)}</p>
+            <p className="text-[11px] tabular-nums text-slate-400">{d.chats ? pct(d.conversion) : "—"}</p>
           </div>
         ))}
-      </div>
-      <div className="mt-1 flex justify-between text-[10px] text-slate-400">
-        <span>{etiquetaDia(orden[0].fecha)}</span>
-        <span>{etiquetaDia(orden[orden.length - 1].fecha)}</span>
       </div>
     </div>
   );

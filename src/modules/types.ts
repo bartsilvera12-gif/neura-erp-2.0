@@ -98,4 +98,9 @@ export type ClienteConfig = {
    * costaría el bot vendido a un cliente (costo + recargo). Sin esto, el Inicio de siempre.
    */
   panelBot?: { utilidadPorUnidad: number; costoPorMensaje?: number; recargoCliente?: number };
+  /**
+   * Las pantallas del WhatsApp de ventas (Pedidos de WhatsApp, Resumen WhatsApp, Deliverys en vivo y Retiros
+   * del delivery) salen en el panel de Comercial en vez del de Caja. Las rutas no cambian (/caja/...).
+   */
+  whatsappEnComercial?: boolean;
 };
