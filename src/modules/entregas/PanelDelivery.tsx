@@ -124,6 +124,8 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
   const [constancia, setConstancia] = useState(false);
+  // "Retirar y hacer constancia" (en Para retirar del local) abre el contador de la tarjeta de retiros.
+  const [pedirRetiro, setPedirRetiro] = useState(0);
   const cargar = useCallback(async () => {
     try {
       if (fuente.tipo === "ruta") {
@@ -232,7 +234,7 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
         {fuente.tipo === "repartidor" && pag.stock ? (
           <Retiros
             token={fuente.token} stock={pag.stock} sugerido={Math.max(0, totalCargar - pag.stock.en_mano)}
-            tienda={pag.tienda} repartidor={pag.nombre} ruta={actual?.numero ?? null} onCambio={cargar}
+            tienda={pag.tienda} repartidor={pag.nombre} ruta={actual?.numero ?? null} onCambio={cargar} senal={pedirRetiro}
           />
         ) : null}
 
@@ -260,9 +262,15 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
               ))}
             </ul>
             <p className="mt-2 text-[11px] text-slate-400">Suma de las {pendientes.length} {pendientes.length === 1 ? "entrega que falta" : "entregas que faltan"}.</p>
-            <button onClick={() => setConstancia(true)} className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 py-2.5 text-sm font-semibold text-slate-700 active:bg-slate-100">
-              <FileText className="h-4 w-4" /> Constancia de retiro
-            </button>
+            {fuente.tipo === "repartidor" && pag.stock ? (
+              <button onClick={() => setPedirRetiro((x) => x + 1)} className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 py-2.5 text-sm font-semibold text-slate-700 active:bg-slate-100">
+                <FileText className="h-4 w-4" /> Elegir cuántos saco y hacer la constancia
+              </button>
+            ) : (
+              <button onClick={() => setConstancia(true)} className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 py-2.5 text-sm font-semibold text-slate-700 active:bg-slate-100">
+                <FileText className="h-4 w-4" /> Constancia de retiro
+              </button>
+            )}
           </section>
         ) : null}
         {constancia ? (
@@ -626,8 +634,11 @@ function TarjetaParada({ rutaToken, p, activa, destacada = false, onCambio, alSa
  * local. Solo el total, con lugar para las dos firmas. La cantidad sale de las entregas que faltan y se
  * puede ajustar si se lleva de más.
  */
-function ConstanciaRetiro({ tienda, repartidor, ruta, cantidad, onCerrar }: {
-  tienda: string; repartidor: string; ruta: number | null; cantidad: number; onCerrar: () => void;
+function ConstanciaRetiro({ tienda, repartidor, ruta, cantidad, fija, onCerrar }: {
+  tienda: string; repartidor: string; ruta: number | null; cantidad: number;
+  /** La cantidad ya quedó anotada como retiro: sin contador. */
+  fija?: boolean;
+  onCerrar: () => void;
 }) {
   const [n, setN] = useState(cantidad);
   const [ahora] = useState(() => new Date());
@@ -655,9 +666,9 @@ function ConstanciaRetiro({ tienda, repartidor, ruta, cantidad, onCerrar }: {
         <div className="mt-6 rounded-2xl border-2 border-dashed border-slate-300 p-5 text-center">
           <p className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Retira</p>
           <div className="mt-2 flex items-center justify-center gap-4">
-            <button onClick={() => setN((x) => Math.max(1, x - 1))} aria-label="Uno menos" className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 active:bg-slate-200 print:hidden"><Minus className="h-5 w-5" /></button>
+            <button hidden={fija} onClick={() => setN((x) => Math.max(1, x - 1))} aria-label="Uno menos" className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 active:bg-slate-200 print:hidden"><Minus className="h-5 w-5" /></button>
             <span className="text-6xl font-extrabold tabular-nums text-slate-900">{n}</span>
-            <button onClick={() => setN((x) => x + 1)} aria-label="Uno más" className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 active:bg-slate-200 print:hidden"><Plus className="h-5 w-5" /></button>
+            <button hidden={fija} onClick={() => setN((x) => x + 1)} aria-label="Uno más" className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 active:bg-slate-200 print:hidden"><Plus className="h-5 w-5" /></button>
           </div>
           <p className="mt-1 text-base font-semibold text-slate-700">{n === 1 ? "pendrive" : "pendrives"}</p>
         </div>
@@ -677,9 +688,12 @@ function ConstanciaRetiro({ tienda, repartidor, ruta, cantidad, onCerrar }: {
  * Tarjeta de retiros (receta 206): el delivery anota cuántos productos retira del local (o devuelve).
  * Lo entregado sale solo de sus entregas, y lo que le queda en mano pasa al día siguiente.
  */
-function Retiros({ token, stock, sugerido, tienda, repartidor, ruta, onCambio }: {
+function Retiros({ token, stock, sugerido, tienda, repartidor, ruta, onCambio, senal = 0 }: {
   token: string; stock: EnMano; sugerido: number; tienda: string; repartidor: string; ruta: number | null; onCambio: () => Promise<void> | void;
+  /** Cambia cuando tocan "Elegir cuántos saco y hacer la constancia": abre el contador de retiro y lo muestra. */
+  senal?: number;
 }) {
+  const tarjeta = useRef<HTMLElement>(null);
   const [abierto, setAbierto] = useState<null | "retiro" | "devolucion">(null);
   const [n, setN] = useState(1);
   const [busy, setBusy] = useState(false);
@@ -690,6 +704,12 @@ function Retiros({ token, stock, sugerido, tienda, repartidor, ruta, onCambio }:
     setError(null);
     setN(t === "retiro" ? Math.max(1, sugerido) : Math.max(1, stock.en_mano));
   };
+  useEffect(() => {
+    if (!senal) return;
+    abrir("retiro");
+    tarjeta.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [senal]);
   const guardar = async () => {
     if (!abierto) return;
     setBusy(true);
@@ -707,7 +727,7 @@ function Retiros({ token, stock, sugerido, tienda, repartidor, ruta, onCambio }:
     }
   };
   return (
-    <section className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/60">
+    <section ref={tarjeta} className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/60">
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-slate-500"><Package className="h-4 w-4 text-[var(--brand)]" /> Retiros de hoy</h2>
         {stock.inicio ? <span className="text-xs text-slate-500">Arrancaste con {stock.inicio}</span> : null}
@@ -720,7 +740,12 @@ function Retiros({ token, stock, sugerido, tienda, repartidor, ruta, onCambio }:
       {stock.devolucion ? <p className="mt-2 text-xs text-slate-500">Devolviste {stock.devolucion} al local.</p> : null}
       {abierto ? (
         <div className="mt-3 rounded-2xl border border-slate-200 p-3">
-          <p className="text-sm font-semibold text-slate-800">{abierto === "retiro" ? "¿Cuántos retirás del local?" : "¿Cuántos devolvés al local?"}</p>
+          <p className="text-sm font-semibold text-slate-800">{abierto === "retiro" ? "¿Cuántos sacás del local?" : "¿Cuántos devolvés al local?"}</p>
+          {abierto === "retiro" ? (
+            <p className="mt-0.5 text-xs text-slate-500">
+              {sugerido ? `Para las entregas que faltan necesitás ${sugerido} más` : "Para las entregas que faltan ya te alcanza"}{stock.en_mano ? ` (ya tenés ${stock.en_mano})` : ""}. Si llevás de más, sumalos: con este número sale la constancia.
+            </p>
+          ) : null}
           <div className="mt-2 flex items-center justify-center gap-4">
             <button onClick={() => setN((x) => Math.max(1, x - 1))} aria-label="Uno menos" className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-600 active:bg-slate-200"><Minus className="h-5 w-5" /></button>
             <span className="min-w-[3ch] text-center text-4xl font-extrabold tabular-nums text-slate-900">{n}</span>
@@ -730,7 +755,7 @@ function Retiros({ token, stock, sugerido, tienda, repartidor, ruta, onCambio }:
           <div className="mt-3 grid grid-cols-2 gap-2">
             <button onClick={() => setAbierto(null)} className="rounded-2xl border border-slate-200 py-2.5 text-sm font-semibold text-slate-600">Cancelar</button>
             <button disabled={busy} onClick={() => void guardar()} className="flex items-center justify-center gap-2 rounded-2xl bg-[var(--brand)] py-2.5 text-sm font-bold text-white disabled:opacity-60">
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Guardar
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} {abierto === "retiro" ? "Guardar y ver constancia" : "Guardar"}
             </button>
           </div>
         </div>
@@ -744,7 +769,7 @@ function Retiros({ token, stock, sugerido, tienda, repartidor, ruta, onCambio }:
       )}
       <p className="mt-2 text-[11px] text-slate-400">Lo que te sobra queda anotado para mañana.</p>
       {constancia != null ? (
-        <ConstanciaRetiro tienda={tienda} repartidor={repartidor} ruta={ruta} cantidad={constancia} onCerrar={() => setConstancia(null)} />
+        <ConstanciaRetiro tienda={tienda} repartidor={repartidor} ruta={ruta} cantidad={constancia} fija onCerrar={() => setConstancia(null)} />
       ) : null}
     </section>
   );
