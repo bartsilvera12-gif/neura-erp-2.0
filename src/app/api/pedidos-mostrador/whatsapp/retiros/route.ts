@@ -1,7 +1,7 @@
 /**
  * Retiros del delivery (receta 206) — Caja › Retiros del delivery.
  *   GET ?desde=YYYY-MM-DD&hasta=YYYY-MM-DD[&repartidor=] → { dias, movimientos, repartidores, falta_receta }
- *   POST { repartidor_id, tipo: retiro|devolucion|ajuste, cantidad, nota?, fecha? } → anota un movimiento
+ *   POST { repartidor_id, tipo: retiro|devolucion|encomienda|ajuste, cantidad, nota?, fecha? } → anota un movimiento
  *   DELETE ?id= → borra un movimiento cargado por error
  */
 import { z } from "zod";
@@ -27,7 +27,7 @@ export const GET = withTenant(async (ctx, req) => {
 
 const cuerpo = z.object({
   repartidor_id: z.string().uuid(),
-  tipo: z.enum(["retiro", "devolucion", "ajuste"]),
+  tipo: z.enum(["retiro", "devolucion", "encomienda", "ajuste"]),
   cantidad: z.number().int().min(-10000).max(10000).refine((n) => n !== 0, "La cantidad no puede ser 0"),
   nota: z.string().trim().max(300).nullish(),
   fecha: z.string().regex(FECHA).nullish(),

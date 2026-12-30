@@ -2,7 +2,8 @@
  * API PÚBLICA (sin sesión) de la página fija del delivery (receta 198): /delivery/<token>.
  *   GET  → sus rutas activas (y lo que terminó hoy). Las paradas se marcan con /api/publico/ruta/<token de la ruta>.
  *   POST { accion: "ubicacion", lat, lng, precision? } → su posición, para el mapa de los clientes.
- *   POST { accion: "retiro" | "devolucion", cantidad, nota? } → anota lo que retiró del local o devolvió (receta 206).
+ *   POST { accion: "retiro" | "devolucion" | "encomienda", cantidad, nota? } → anota lo que retiró del local, devolvió
+ *        o llevó a la transportadora como encomienda (recetas 206 y 208).
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
 
 const cuerpo = z.discriminatedUnion("accion", [
   z.object({ accion: z.literal("ubicacion"), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), precision: z.number().min(0).max(100_000).nullish() }),
-  z.object({ accion: z.enum(["retiro", "devolucion"]), cantidad: z.number().int().min(1).max(1000), nota: z.string().max(300).nullish() }),
+  z.object({ accion: z.enum(["retiro", "devolucion", "encomienda"]), cantidad: z.number().int().min(1).max(1000), nota: z.string().max(300).nullish() }),
 ]);
 
 export async function POST(req: NextRequest) {

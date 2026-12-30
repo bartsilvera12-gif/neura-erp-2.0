@@ -750,7 +750,7 @@ export async function paginaRepartidor(tk: string): Promise<PaginaRepartidor | n
 }
 
 /** El delivery anota desde su página que retiró (o devolvió) productos del local (receta 206). */
-export async function anotarRetiroDelivery(tk: string, tipo: "retiro" | "devolucion", cantidad: number, nota: string | null): Promise<string | null> {
+export async function anotarRetiroDelivery(tk: string, tipo: "retiro" | "devolucion" | "encomienda", cantidad: number, nota: string | null): Promise<string | null> {
   const rep = await repartidorPorToken(tk);
   if (!rep) return "Delivery no encontrado";
   return anotarRetiro({ empresaId: rep.empresa_id, repartidorId: rep.id, tipo, cantidad, nota, origen: "delivery", usuarioNombre: rep.nombre });

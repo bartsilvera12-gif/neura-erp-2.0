@@ -4,23 +4,24 @@
  * El delivery anota desde su página cuántos productos retira del local y cuántos devuelve; la tienda los
  * ve (y corrige o agrega) en Caja › Retiros del delivery. Lo entregado sale solo de sus entregas marcadas
  * como entregadas (unidades de cada pedido). Lo que le queda en mano al cerrar un día pasa al siguiente:
- *   en mano al cerrar = en mano al empezar + retiró − devolvió ± ajustes − entregó
+ *   en mano al cerrar = en mano al empezar + retiró − devolvió − encomiendas ± ajustes − entregó
+ * (encomiendas: lo que llevó a la transportadora; tipo de la receta 208)
  * Las entregas se cuentan desde el día del primer movimiento anotado (antes no había control).
  */
 import { systemClient } from "@/lib/supabase/clients";
 
 const db = () => systemClient();
 
-export type TipoRetiro = "retiro" | "devolucion" | "ajuste";
+export type TipoRetiro = "retiro" | "devolucion" | "ajuste" | "encomienda";
 export type MovimientoRetiro = {
   id: string; repartidor_id: string; repartidor: string; fecha: string; tipo: TipoRetiro; cantidad: number;
   nota: string | null; origen: "delivery" | "erp"; creado_por_nombre: string | null; creado_at: string;
 };
 export type DiaRetiros = {
   fecha: string; repartidor_id: string; repartidor: string;
-  inicio: number; retiro: number; devolucion: number; ajuste: number; entregado: number; fin: number;
+  inicio: number; retiro: number; devolucion: number; encomienda: number; ajuste: number; entregado: number; fin: number;
 };
-export type EnMano = { hoy: string; inicio: number; retiro: number; devolucion: number; entregado: number; en_mano: number; control: boolean };
+export type EnMano = { hoy: string; inicio: number; retiro: number; devolucion: number; encomienda: number; entregado: number; en_mano: number; control: boolean };
 
 export const diaPY = (iso?: string) => new Date(iso ?? Date.now()).toLocaleDateString("en-CA", { timeZone: "America/Asuncion" });
 const sumarDia = (f: string, n: number) => new Date(Date.parse(`${f}T12:00:00-03:00`) + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Asuncion" });
@@ -82,11 +83,11 @@ export async function resumenRetiros(empresaId: string, desde: string, hasta: st
       const tot = (t: TipoRetiro) => delDia.filter((m) => m.tipo === t).reduce((a, m) => a + m.cantidad, 0);
       const d: DiaRetiros = {
         fecha: f, repartidor_id: rep, repartidor: nombre.get(rep) ?? "Delivery", inicio: saldo,
-        retiro: tot("retiro"), devolucion: tot("devolucion"), ajuste: tot("ajuste"), entregado: entregado.get(rep)?.get(f) ?? 0, fin: 0,
+        retiro: tot("retiro"), devolucion: tot("devolucion"), encomienda: tot("encomienda"), ajuste: tot("ajuste"), entregado: entregado.get(rep)?.get(f) ?? 0, fin: 0,
       };
-      d.fin = d.inicio + d.retiro - d.devolucion + d.ajuste - d.entregado;
+      d.fin = d.inicio + d.retiro - d.devolucion - d.encomienda + d.ajuste - d.entregado;
       saldo = d.fin;
-      if (f >= desde && (d.retiro || d.devolucion || d.ajuste || d.entregado || d.inicio)) dias.push(d);
+      if (f >= desde && (d.retiro || d.devolucion || d.encomienda || d.ajuste || d.entregado || d.inicio)) dias.push(d);
     }
   }
   dias.sort((a, b) => (a.fecha === b.fecha ? a.repartidor.localeCompare(b.repartidor) : b.fecha.localeCompare(a.fecha)));
@@ -100,8 +101,8 @@ export async function enManoRepartidor(empresaId: string, repartidorId: string):
   const r = await resumenRetiros(empresaId, hoy, hoy, repartidorId);
   if (!r) return null;
   const d = r.dias.find((x) => x.fecha === hoy);
-  if (!d) return { hoy, inicio: 0, retiro: 0, devolucion: 0, entregado: 0, en_mano: 0, control: false };
-  return { hoy, inicio: d.inicio, retiro: d.retiro, devolucion: d.devolucion, entregado: d.entregado, en_mano: d.fin, control: true };
+  if (!d) return { hoy, inicio: 0, retiro: 0, devolucion: 0, encomienda: 0, entregado: 0, en_mano: 0, control: false };
+  return { hoy, inicio: d.inicio, retiro: d.retiro, devolucion: d.devolucion, encomienda: d.encomienda, entregado: d.entregado, en_mano: d.fin, control: true };
 }
 
 /** Anota un movimiento. Devuelve el error para mostrar, o null. */

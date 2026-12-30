@@ -12,8 +12,8 @@ import { useFuncion } from "@/lib/sesion/ContextoUsuario";
 import { EncabezadoPagina } from "@/components/EncabezadoPagina";
 import { BOTON, BOTON_PRIMARIO } from "@/modules/rrhh/ui";
 
-type Tipo = "retiro" | "devolucion" | "ajuste";
-type Dia = { fecha: string; repartidor_id: string; repartidor: string; inicio: number; retiro: number; devolucion: number; ajuste: number; entregado: number; fin: number };
+type Tipo = "retiro" | "devolucion" | "encomienda" | "ajuste";
+type Dia = { fecha: string; repartidor_id: string; repartidor: string; inicio: number; retiro: number; devolucion: number; encomienda?: number; ajuste: number; entregado: number; fin: number };
 type Movimiento = { id: string; repartidor_id: string; repartidor: string; fecha: string; tipo: Tipo; cantidad: number; nota: string | null; origen: "delivery" | "erp"; creado_por_nombre: string | null; creado_at: string };
 type Datos = { dias: Dia[]; movimientos: Movimiento[]; repartidores: { id: string; nombre: string }[]; falta_receta: boolean; desde: string; hasta: string };
 
@@ -27,6 +27,7 @@ const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-PY", { timeZo
 const TIPOS: Record<Tipo, { texto: string; clase: string }> = {
   retiro: { texto: "Retiró", clase: "bg-sky-50 text-sky-800 ring-sky-200" },
   devolucion: { texto: "Devolvió", clase: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
+  encomienda: { texto: "Encomienda", clase: "bg-violet-50 text-violet-800 ring-violet-200" },
   ajuste: { texto: "Ajuste", clase: "bg-amber-50 text-amber-800 ring-amber-200" },
 };
 const CAMPO = "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-slate-400";
@@ -68,7 +69,7 @@ export default function RetirosDelivery() {
     for (const d of datos?.dias ?? []) if (d.fecha === hoy && !m.has(d.repartidor_id)) m.set(d.repartidor_id, d);
     return [...m.values()];
   }, [datos, hoy]);
-  const totales = useMemo(() => (datos?.dias ?? []).reduce((a, d) => ({ retiro: a.retiro + d.retiro, devolucion: a.devolucion + d.devolucion, entregado: a.entregado + d.entregado }), { retiro: 0, devolucion: 0, entregado: 0 }), [datos]);
+  const totales = useMemo(() => (datos?.dias ?? []).reduce((a, d) => ({ retiro: a.retiro + d.retiro, devolucion: a.devolucion + d.devolucion, encomienda: a.encomienda + (d.encomienda ?? 0), entregado: a.entregado + d.entregado }), { retiro: 0, devolucion: 0, encomienda: 0, entregado: 0 }), [datos]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -91,7 +92,7 @@ export default function RetirosDelivery() {
             <div key={d.repartidor_id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
               <p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">{d.repartidor} · hoy</p>
               <p className="mt-1 text-3xl font-extrabold tabular-nums text-slate-900">{d.fin} <span className="text-base font-semibold text-slate-500">en mano</span></p>
-              <p className="mt-1 text-xs text-slate-500">Arrancó con {d.inicio} · retiró {d.retiro} · entregó {d.entregado}{d.devolucion ? ` · devolvió ${d.devolucion}` : ""}{d.ajuste ? ` · ajuste ${d.ajuste > 0 ? "+" : ""}${d.ajuste}` : ""}</p>
+              <p className="mt-1 text-xs text-slate-500">Arrancó con {d.inicio} · retiró {d.retiro} · entregó {d.entregado}{d.devolucion ? ` · devolvió ${d.devolucion}` : ""}{d.encomienda ? ` · encomiendas ${d.encomienda}` : ""}{d.ajuste ? ` · ajuste ${d.ajuste > 0 ? "+" : ""}${d.ajuste}` : ""}</p>
             </div>
           ))}
         </div>
@@ -121,7 +122,7 @@ export default function RetirosDelivery() {
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
               <h2 className="text-sm font-bold text-slate-900">Día por día</h2>
-              <p className="text-xs text-slate-500">Retiró {totales.retiro} · entregó {totales.entregado}{totales.devolucion ? ` · devolvió ${totales.devolucion}` : ""}</p>
+              <p className="text-xs text-slate-500">Retiró {totales.retiro} · entregó {totales.entregado}{totales.devolucion ? ` · devolvió ${totales.devolucion}` : ""}{totales.encomienda ? ` · encomiendas ${totales.encomienda}` : ""}</p>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[40rem] text-sm">
@@ -129,7 +130,7 @@ export default function RetirosDelivery() {
                   <tr>
                     <th className="px-4 py-2">Fecha</th><th className="px-3 py-2">Delivery</th>
                     <th className="px-3 py-2 text-right">Arrancó con</th><th className="px-3 py-2 text-right">Retiró</th>
-                    <th className="px-3 py-2 text-right">Devolvió</th><th className="px-3 py-2 text-right">Ajuste</th>
+                    <th className="px-3 py-2 text-right">Devolvió</th><th className="px-3 py-2 text-right">Encomiendas</th><th className="px-3 py-2 text-right">Ajuste</th>
                     <th className="px-3 py-2 text-right">Entregó</th><th className="px-4 py-2 text-right">Le quedó</th>
                   </tr>
                 </thead>
@@ -141,13 +142,14 @@ export default function RetirosDelivery() {
                       <td className="px-3 py-2.5 text-right text-slate-500">{d.inicio}</td>
                       <td className="px-3 py-2.5 text-right font-semibold text-slate-900">{d.retiro || "—"}</td>
                       <td className="px-3 py-2.5 text-right text-slate-700">{d.devolucion || "—"}</td>
+                      <td className="px-3 py-2.5 text-right text-slate-700">{d.encomienda || "—"}</td>
                       <td className="px-3 py-2.5 text-right text-slate-700">{d.ajuste ? `${d.ajuste > 0 ? "+" : ""}${d.ajuste}` : "—"}</td>
                       <td className="px-3 py-2.5 text-right text-slate-700">{d.entregado || "—"}</td>
                       <td className={`px-4 py-2.5 text-right font-bold ${d.fin < 0 ? "text-rose-600" : "text-slate-900"}`}>{d.fin}</td>
                     </tr>
                   ))}
                   {datos && !datos.dias.length ? (
-                    <tr><td colSpan={8} className="px-4 py-8 text-center text-sm text-slate-400">Sin retiros anotados en estas fechas.</td></tr>
+                    <tr><td colSpan={9} className="px-4 py-8 text-center text-sm text-slate-400">Sin retiros anotados en estas fechas.</td></tr>
                   ) : null}
                 </tbody>
               </table>
@@ -203,6 +205,7 @@ function NuevoMovimiento({ repartidores, hoy, onListo }: { repartidores: { id: s
   const opciones: { id: Tipo; t: string; icono: typeof Package; ayuda: string }[] = [
     { id: "retiro", t: "Retiro", icono: ArrowUpFromLine, ayuda: "Se llevó productos del local." },
     { id: "devolucion", t: "Devolución", icono: ArrowDownToLine, ayuda: "Trajo productos de vuelta al local." },
+    { id: "encomienda", t: "Encomienda", icono: Package, ayuda: "Llevó productos a la transportadora como encomienda (salen de lo que tiene en mano)." },
     { id: "ajuste", t: "Ajuste", icono: Scale, ayuda: "Corrección por conteo: + si tiene más, − si tiene menos." },
   ];
   return (
@@ -214,7 +217,7 @@ function NuevoMovimiento({ repartidores, hoy, onListo }: { repartidores: { id: s
             {repartidores.map((r) => <option key={r.id} value={r.id}>{r.nombre}</option>)}
           </select>
         ) : repartidores.length ? <p className="text-sm text-slate-600">Delivery: <b>{repartidores[0].nombre}</b></p> : <p className="text-sm text-slate-400">No hay deliverys cargados.</p>}
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
           {opciones.map((o) => (
             <button key={o.id} type="button" onClick={() => setTipo(o.id)}
               className={`flex flex-col items-center gap-1 rounded-xl border px-2 py-2 text-xs font-semibold ${tipo === o.id ? "border-[var(--brand)] bg-[color-mix(in_srgb,var(--brand)_10%,white)] text-[var(--brand)]" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}>

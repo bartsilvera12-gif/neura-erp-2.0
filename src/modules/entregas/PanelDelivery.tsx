@@ -26,7 +26,7 @@ type Ruta = {
   comentario?: string | null;
 };
 type Ganancia = { monto: number; entregas: number };
-type EnMano = { hoy: string; inicio: number; retiro: number; devolucion: number; entregado: number; en_mano: number; control: boolean };
+type EnMano = { hoy: string; inicio: number; retiro: number; devolucion: number; encomienda?: number; entregado: number; en_mano: number; control: boolean };
 type Pagina = { nombre: string; tienda: string; rutas: Ruta[]; ganancias?: { hoy: Ganancia; semana: Ganancia; mes: Ganancia; total: Ganancia }; stock?: EnMano | null };
 export type FuenteDelivery = { tipo: "ruta" | "repartidor"; token: string };
 const urlDe = (f: FuenteDelivery) => `/api/publico/${f.tipo}/${f.token}`;
@@ -693,15 +693,15 @@ function Retiros({ token, stock, sugerido, tienda, repartidor, ruta, onCambio, s
   senal?: number;
 }) {
   const tarjeta = useRef<HTMLElement>(null);
-  const [abierto, setAbierto] = useState<null | "retiro" | "devolucion">(null);
+  const [abierto, setAbierto] = useState<null | "retiro" | "devolucion" | "encomienda">(null);
   const [n, setN] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [constancia, setConstancia] = useState<number | null>(null);
-  const abrir = (t: "retiro" | "devolucion") => {
+  const abrir = (t: "retiro" | "devolucion" | "encomienda") => {
     setAbierto(t);
     setError(null);
-    setN(t === "retiro" ? Math.max(1, sugerido) : Math.max(1, stock.en_mano));
+    setN(t === "retiro" ? Math.max(1, sugerido) : t === "encomienda" ? 1 : Math.max(1, stock.en_mano));
   };
   useEffect(() => {
     if (!senal) return;
@@ -736,10 +736,15 @@ function Retiros({ token, stock, sugerido, tienda, repartidor, ruta, onCambio, s
         <div className="rounded-2xl bg-slate-50 p-2.5"><p className="text-2xl font-extrabold tabular-nums text-slate-900">{stock.entregado}</p><p className="text-[11px] text-slate-500">entregaste</p></div>
         <div className="rounded-2xl bg-[color-mix(in_srgb,var(--brand)_12%,white)] p-2.5"><p className="text-2xl font-extrabold tabular-nums text-[var(--brand)]">{stock.en_mano}</p><p className="text-[11px] text-slate-600">te quedan</p></div>
       </div>
-      {stock.devolucion ? <p className="mt-2 text-xs text-slate-500">Devolviste {stock.devolucion} al local.</p> : null}
+      {stock.devolucion || stock.encomienda ? (
+        <p className="mt-2 text-xs text-slate-500">
+          {stock.devolucion ? `Devolviste ${stock.devolucion} al local.` : ""}{stock.devolucion && stock.encomienda ? " " : ""}
+          {stock.encomienda ? `Llevaste ${stock.encomienda} a encomienda.` : ""}
+        </p>
+      ) : null}
       {abierto ? (
         <div className="mt-3 rounded-2xl border border-slate-200 p-3">
-          <p className="text-sm font-semibold text-slate-800">{abierto === "retiro" ? "¿Cuántos sacás del local?" : "¿Cuántos devolvés al local?"}</p>
+          <p className="text-sm font-semibold text-slate-800">{abierto === "retiro" ? "¿Cuántos sacás del local?" : abierto === "encomienda" ? "¿Cuántos llevaste a encomienda?" : "¿Cuántos devolvés al local?"}</p>
           {abierto === "retiro" ? (
             <p className="mt-0.5 text-xs text-slate-500">
               {sugerido ? `Para las entregas que faltan necesitás ${sugerido} más` : "Para las entregas que faltan ya te alcanza"}{stock.en_mano ? ` (ya tenés ${stock.en_mano})` : ""}. Si llevás de más, sumalos: con este número sale la constancia.
@@ -759,11 +764,12 @@ function Retiros({ token, stock, sugerido, tienda, repartidor, ruta, onCambio, s
           </div>
         </div>
       ) : (
-        <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
+        <div className="mt-3 grid grid-cols-[1fr_auto_auto] gap-2">
           <button onClick={() => abrir("retiro")} className="flex items-center justify-center gap-2 rounded-2xl bg-[var(--brand)] py-3 text-sm font-bold text-white active:opacity-90">
             <Package className="h-4 w-4" /> Anotar retiro{sugerido ? ` (${sugerido})` : ""}
           </button>
-          <button onClick={() => abrir("devolucion")} disabled={!stock.en_mano} className="rounded-2xl border border-slate-200 px-4 text-sm font-semibold text-slate-600 disabled:opacity-40">Devolví</button>
+          <button onClick={() => abrir("encomienda")} disabled={!stock.en_mano} className="rounded-2xl border border-slate-200 px-3 text-sm font-semibold text-slate-600 disabled:opacity-40">Encomiendas</button>
+          <button onClick={() => abrir("devolucion")} disabled={!stock.en_mano} className="rounded-2xl border border-slate-200 px-3 text-sm font-semibold text-slate-600 disabled:opacity-40">Devolví</button>
         </div>
       )}
       <p className="mt-2 text-[11px] text-slate-400">Lo que te sobra queda anotado para mañana.</p>
