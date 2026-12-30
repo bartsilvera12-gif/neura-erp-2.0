@@ -44,7 +44,6 @@ export function PanelBotVista({ cfg, cargado, p }: { cfg: Cfg; cargado: boolean;
   if (cargado && !p) return null; // bot apagado: no hay panel
   if (!p || !t) return <div className="h-[420px] animate-pulse rounded-3xl border border-slate-200 bg-white" />;
 
-  const precioMsg = costoMsg * (1 + recargo);
   const promedioDia = t.conBot ? t.mes.mensajes / t.conBot : 0;
   const mesNombre = new Date(`${p.hoy}T12:00:00`).toLocaleDateString("es-PY", { month: "long" });
 
@@ -71,29 +70,10 @@ export function PanelBotVista({ cfg, cargado, p }: { cfg: Cfg; cargado: boolean;
           <Cuenta titulo={`En ${mesNombre}`} t={t.mes} utilidadU={utilidadU} costoMsg={costoMsg} destacada />
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_330px]">
-          <GananciaPorDia dias={p.dias} hoy={p.hoy} utilidadU={utilidadU} costoMsg={costoMsg} />
-
-          {/* Vender el bot */}
-          <div className="flex flex-col rounded-2xl bg-slate-900 p-5 text-white">
-            <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-emerald-300"><Sparkles className="h-3.5 w-3.5" /> Si vendemos el bot</p>
-            <p className="mt-1 text-xs text-slate-400">Le cobramos al cliente nuestro costo + {Math.round(recargo * 100)} %</p>
-            <div className="mt-4 flex items-baseline gap-2">
-              <span className="text-3xl font-bold tabular-nums">{gs(precioMsg)}</span>
-              <span className="text-sm text-slate-400">por mensaje</span>
-            </div>
-            <p className="text-xs text-slate-400">a nosotros nos cuesta {gs(costoMsg)}</p>
-            <div className="mt-4 space-y-2.5 border-t border-white/10 pt-4 text-sm">
-              <FilaOscura label="Con el uso de este mes" nota={`${num(t.mes.mensajes)} mensajes`} valor={gs(t.mes.mensajes * precioMsg)} />
-              <FilaOscura label="Un mes entero así" nota={`~${num(Math.round(promedioDia))} mensajes por día`} valor={gs(promedioDia * t.diasMes * precioMsg)} />
-            </div>
-            <div className="mt-auto pt-4">
-              <div className="rounded-xl bg-emerald-500/15 px-3.5 py-3 ring-1 ring-emerald-400/30">
-                <p className="text-[11px] text-emerald-200">Lo que ganaríamos solo por el bot este mes</p>
-                <p className="text-xl font-bold tabular-nums text-emerald-300">{gs(t.mes.mensajes * costoMsg * recargo)}</p>
-              </div>
-            </div>
-          </div>
+        {/* Ventas por un lado y lo que cuesta el bot por otro */}
+        <div className="grid gap-4 xl:grid-cols-2">
+          <VentasPorDia dias={p.dias} hoy={p.hoy} utilidadU={utilidadU} />
+          <CostoBot dias={p.dias} hoy={p.hoy} costoMsg={costoMsg} recargo={recargo} mesMensajes={t.mes.mensajes} proyeccion={promedioDia * t.diasMes} />
         </div>
       </div>
     </section>
@@ -167,71 +147,141 @@ function Linea({ signo, label, nota, valor, color, fuerte }: { signo?: React.Rea
   );
 }
 
-/** Barras por día: verde lo que nos queda, naranja lo que se llevó el bot. Al pasar el mouse, el detalle. */
-function GananciaPorDia({ dias, hoy, utilidadU, costoMsg }: { dias: DiaBot[]; hoy: string; utilidadU: number; costoMsg: number }) {
+/** Ventas por día: lo que nos dejaron (pendrives × utilidad). Al pasar el mouse, el detalle del día. */
+function VentasPorDia({ dias, hoy, utilidadU }: { dias: DiaBot[]; hoy: string; utilidadU: number }) {
   const [sel, setSel] = useState<string | null>(null);
-  const filas = dias.map((d) => ({ ...d, util: d.unidades * utilidadU, gasto: d.mensajes * costoMsg }));
-  const max = Math.max(1, ...filas.map((f) => Math.max(f.util, f.gasto)));
-  const mejor = filas.reduce((a, f) => (f.util - f.gasto > a.util - a.gasto ? f : a), filas[0]);
+  const filas = dias.map((d) => ({ ...d, util: d.unidades * utilidadU }));
+  const max = Math.max(1, ...filas.map((f) => f.util));
+  const mejor = filas.reduce((a, f) => (f.util > a.util ? f : a), filas[0]);
   const actual = filas.find((f) => f.dia === (sel ?? hoy)) ?? filas[filas.length - 1];
   return (
-    <div className="min-w-0 rounded-2xl border border-slate-200 p-4 sm:p-5">
+    <div className="flex min-w-0 flex-col rounded-2xl border border-slate-200 p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-sm font-semibold text-slate-900">Lo que nos quedó cada día</p>
-          <p className="text-xs text-slate-500">Pasá el mouse por una barra para ver el día</p>
+          <p className="text-sm font-semibold text-slate-900">Ventas por día</p>
+          <p className="text-xs text-slate-500">Lo que nos dejaron las ventas · pasá el mouse por una barra</p>
         </div>
-        <div className="flex items-center gap-3 text-xs text-slate-500">
-          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: VERDE }} /> Nos quedó</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: NARANJA }} /> Bot</span>
-        </div>
+        <span className="inline-flex items-center gap-1.5 text-xs text-slate-500"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: VERDE }} /> Nos dejaron</span>
       </div>
 
-      {/* Detalle del día elegido */}
       <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
         <b className="text-slate-900">{actual.dia === hoy ? "Hoy" : diaSemana(actual.dia)}</b>
-        <span>{num(actual.ventas)} venta{actual.ventas === 1 ? "" : "s"}</span>
+        <span>{num(actual.ventas)} venta{actual.ventas === 1 ? "" : "s"} · {num(actual.unidades)} pendrive{actual.unidades === 1 ? "" : "s"}</span>
         <span>vendido {gs(actual.monto)}</span>
-        <span>bot {gs(actual.gasto)}</span>
-        <span className="font-semibold text-emerald-700">nos quedó {gs(actual.util - actual.gasto)}</span>
+        <span className="font-semibold text-emerald-700">nos dejaron {gs(actual.util)}</span>
       </div>
 
-      <div className="mt-4 flex h-[190px] items-end gap-[3px]" onMouseLeave={() => setSel(null)}>
+      <div className="mt-4 flex h-[250px] items-end gap-[3px]" onMouseLeave={() => setSel(null)}>
         {filas.map((f) => {
-          const gan = Math.max(f.util - f.gasto, 0);
           const activo = f.dia === actual.dia;
           return (
             <button key={f.dia} type="button" onMouseEnter={() => setSel(f.dia)} onFocus={() => setSel(f.dia)} onClick={() => setSel(f.dia)}
-              aria-label={`${diaSemana(f.dia)}: nos quedó ${gs(f.util - f.gasto)}`}
-              className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end">
-              <div className={`flex w-full max-w-[26px] flex-col-reverse overflow-hidden rounded-t-md transition ${activo ? "opacity-100" : "opacity-80 group-hover:opacity-100"}`}
-                style={{ height: `${(Math.max(f.util, f.gasto) / max) * 100}%`, outline: activo ? `2px solid ${VERDE}` : undefined, outlineOffset: 1 }}>
-                <div style={{ height: f.util ? `${(gan / Math.max(f.util, f.gasto)) * 100}%` : 0, backgroundColor: VERDE }} />
-                <div style={{ height: `${(Math.min(f.gasto, Math.max(f.util, f.gasto)) / Math.max(f.util, f.gasto, 1)) * 100}%`, backgroundColor: NARANJA }} />
-              </div>
+              aria-label={`${diaSemana(f.dia)}: ${num(f.ventas)} ventas, nos dejaron ${gs(f.util)}`}
+              className="group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end">
+              {f.ventas ? <span className={`mb-0.5 text-[10px] font-semibold tabular-nums ${activo ? "text-emerald-700" : "text-slate-400"}`}>{f.ventas}</span> : null}
+              <div className={`w-full max-w-[26px] rounded-t-md transition ${activo ? "" : "opacity-75 group-hover:opacity-100"}`}
+                style={{ height: `${(f.util / max) * 88}%`, minHeight: f.util ? 3 : 0, backgroundColor: VERDE, outline: activo && f.util ? `2px solid ${VERDE}` : undefined, outlineOffset: 1 }} />
             </button>
           );
         })}
       </div>
-      <div className="mt-1.5 flex gap-[3px] text-center text-[10px] text-slate-400">
-        {filas.map((f, i) => (
-          <span key={f.dia} className={`min-w-0 flex-1 ${f.dia === hoy ? "font-bold text-slate-700" : ""}`}>
-            {i % 2 === 0 || f.dia === hoy ? Number(f.dia.slice(8)) : ""}
-          </span>
-        ))}
-      </div>
-      {mejor.util - mejor.gasto > 0 ? (
-        <p className="mt-3 text-xs text-slate-500">🏆 Mejor día: <b className="text-slate-700">{diaSemana(mejor.dia)}</b>, nos quedaron <b className="text-emerald-700">{gs(mejor.util - mejor.gasto)}</b> con {num(mejor.ventas)} ventas.</p>
+      <EjeDias dias={filas.map((f) => f.dia)} hoy={hoy} />
+      {mejor.util > 0 ? (
+        <p className="mt-3 text-xs text-slate-500">🏆 Mejor día: <b className="text-slate-700">{diaSemana(mejor.dia)}</b>, {num(mejor.ventas)} ventas y nos dejaron <b className="text-emerald-700">{gs(mejor.util)}</b>.</p>
       ) : null}
     </div>
   );
 }
 
-function FilaOscura({ label, nota, valor }: { label: string; nota: string; valor: string }) {
+function EjeDias({ dias, hoy, oscuro }: { dias: string[]; hoy: string; oscuro?: boolean }) {
   return (
-    <div className="flex items-baseline justify-between gap-3">
-      <span className="min-w-0 text-slate-300">{label}<span className="block text-[11px] text-slate-500">{nota}</span></span>
-      <b className="shrink-0 tabular-nums">{valor}</b>
+    <div className={`mt-1.5 flex gap-[3px] text-center text-[10px] ${oscuro ? "text-slate-500" : "text-slate-400"}`}>
+      {dias.map((d, i) => (
+        <span key={d} className={`min-w-0 flex-1 ${d === hoy ? `font-bold ${oscuro ? "text-white" : "text-slate-700"}` : ""}`}>
+          {i % 2 === 0 || d === hoy ? Number(d.slice(8)) : ""}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+const corto = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toLocaleString("es-PY", { maximumFractionDigits: 1 })} M` : n >= 1000 ? `${Math.round(n / 1000)} k` : String(Math.round(n)));
+
+/**
+ * Costo del bot por día, en líneas rectas (en punta): lo que nos cuesta y lo que le cobraríamos a un
+ * cliente (costo + recargo). Arriba el precio por mensaje; abajo los totales del mes.
+ */
+function CostoBot({ dias, hoy, costoMsg, recargo, mesMensajes, proyeccion }: {
+  dias: DiaBot[]; hoy: string; costoMsg: number; recargo: number; mesMensajes: number; proyeccion: number;
+}) {
+  const [sel, setSel] = useState<string | null>(null);
+  const precio = costoMsg * (1 + recargo);
+  const W = 560, H = 200, PT = 12, PB = 8, PL = 4, PR = 4;
+  const n = dias.length;
+  const max = Math.max(1, ...dias.map((d) => d.mensajes * precio)) * 1.1;
+  // Cada día en el centro de su franja: coincide con los números del eje de abajo.
+  const x = (i: number) => PL + ((i + 0.5) * (W - PL - PR)) / n;
+  const y = (v: number) => PT + (H - PT - PB) * (1 - v / max);
+  const linea = (f: (d: DiaBot) => number) => dias.map((d, i) => `${x(i).toFixed(1)},${y(f(d)).toFixed(1)}`).join(" ");
+  const iSel = dias.findIndex((d) => d.dia === (sel ?? hoy));
+  const actual = dias[iSel >= 0 ? iSel : n - 1];
+  const ticks = [max / 1.1, max / 2.2];
+  const pct = Math.round(recargo * 100);
+  return (
+    <div className="flex min-w-0 flex-col rounded-2xl bg-slate-900 p-4 text-white sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-emerald-300"><Sparkles className="h-3.5 w-3.5" /> Costo del bot</p>
+          <p className="mt-1 text-xs text-slate-400">Lo que gastamos y lo que cobraríamos a un cliente (+{pct} %)</p>
+        </div>
+        <div className="text-right">
+          <p className="text-2xl font-bold tabular-nums">{gs(precio)} <span className="text-xs font-normal text-slate-400">por mensaje</span></p>
+          <p className="text-[11px] text-slate-400">a nosotros nos cuesta {gs(costoMsg)}</p>
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-xl bg-white/5 px-3 py-2 text-xs text-slate-300">
+        <b className="text-white">{actual.dia === hoy ? "Hoy" : diaSemana(actual.dia)}</b>
+        <span>{num(actual.mensajes)} mensajes</span>
+        <span style={{ color: NARANJA }}>gastamos {gs(actual.mensajes * costoMsg)}</span>
+        <span className="text-emerald-300">cobraríamos {gs(actual.mensajes * precio)}</span>
+      </div>
+
+      <div className="relative mt-3" onMouseLeave={() => setSel(null)}>
+        <svg viewBox={`0 0 ${W} ${H}`} className="block h-[190px] w-full" preserveAspectRatio="none" role="img" aria-label="Costo del bot por día: lo que gastamos y lo que cobraríamos">
+          {ticks.map((v) => <line key={v} x1={0} x2={W} y1={y(v)} y2={y(v)} stroke="rgba(255,255,255,.08)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />)}
+          <line x1={0} x2={W} y1={y(0)} y2={y(0)} stroke="rgba(255,255,255,.15)" vectorEffect="non-scaling-stroke" />
+          {iSel >= 0 ? <line x1={x(iSel)} x2={x(iSel)} y1={PT} y2={y(0)} stroke="rgba(255,255,255,.25)" vectorEffect="non-scaling-stroke" /> : null}
+          <polyline points={`${x(0)},${y(0)} ${linea((d) => d.mensajes * precio)} ${x(n - 1)},${y(0)}`} fill="#34d399" fillOpacity={0.1} stroke="none" />
+          <polyline points={linea((d) => d.mensajes * precio)} fill="none" stroke="#34d399" strokeWidth={2.25} strokeLinejoin="miter" vectorEffect="non-scaling-stroke" />
+          <polyline points={linea((d) => d.mensajes * costoMsg)} fill="none" stroke={NARANJA} strokeWidth={2.25} strokeLinejoin="miter" vectorEffect="non-scaling-stroke" />
+        </svg>
+        {/* Puntos (en HTML para que no se deformen) y zonas para pasar el mouse */}
+        <div className="pointer-events-none absolute inset-0">
+          {dias.map((d, i) => d.mensajes ? (
+            <span key={d.dia}>
+              <span className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-slate-900" style={{ left: `${(x(i) / W) * 100}%`, top: `${(y(d.mensajes * precio) / H) * 100}%`, backgroundColor: "#34d399" }} />
+              <span className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-slate-900" style={{ left: `${(x(i) / W) * 100}%`, top: `${(y(d.mensajes * costoMsg) / H) * 100}%`, backgroundColor: NARANJA }} />
+            </span>
+          ) : null)}
+          {ticks.map((v) => <span key={v} className="absolute left-0 -translate-y-full pb-0.5 text-[10px] text-slate-500" style={{ top: `${(y(v) / H) * 100}%` }}>{corto(v)}</span>)}
+        </div>
+        <div className="absolute inset-0 flex">
+          {dias.map((d) => <button key={d.dia} type="button" aria-label={`${diaSemana(d.dia)}: gastamos ${gs(d.mensajes * costoMsg)}`} className="h-full flex-1" onMouseEnter={() => setSel(d.dia)} onFocus={() => setSel(d.dia)} onClick={() => setSel(d.dia)} />)}
+        </div>
+      </div>
+      <EjeDias dias={dias.map((d) => d.dia)} hoy={hoy} oscuro />
+      <div className="mt-2 flex items-center gap-4 text-xs text-slate-400">
+        <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4 rounded" style={{ backgroundColor: NARANJA }} /> Gastamos</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4 rounded bg-emerald-400" /> Cobraríamos (+{pct} %)</span>
+      </div>
+
+      <div className="mt-4 grid grid-cols-3 gap-2 border-t border-white/10 pt-4 text-center">
+        <div><p className="text-[11px] text-slate-400">Gastamos este mes</p><p className="text-sm font-bold tabular-nums" style={{ color: NARANJA }}>{gs(mesMensajes * costoMsg)}</p></div>
+        <div><p className="text-[11px] text-slate-400">Cobraríamos</p><p className="text-sm font-bold tabular-nums text-emerald-300">{gs(mesMensajes * precio)}</p></div>
+        <div><p className="text-[11px] text-slate-400">Ganaríamos</p><p className="text-sm font-bold tabular-nums text-white">{gs(mesMensajes * costoMsg * recargo)}</p></div>
+      </div>
+      <p className="mt-2 text-center text-[11px] text-slate-500">Un mes entero así: cobraríamos {gs(proyeccion * precio)} ({num(Math.round(proyeccion))} mensajes)</p>
     </div>
   );
 }

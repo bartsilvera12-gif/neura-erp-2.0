@@ -12,7 +12,7 @@
  * ADMIN ve todo y puede filtrar por sucursal; el resto ve su sucursal, sin costos ni márgenes.
  */
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowRight, Boxes, CalendarClock, ChevronDown, PackageMinus, PackageX, Truck, Wallet } from "lucide-react";
 import { etiquetaCaja, hora, useEstadoCajas } from "@/modules/caja/turno";
@@ -36,6 +36,10 @@ export function InicioVentas() {
   const { data: d, error, cargando } = useReporte<Dashboard>(`/api/dashboard${sucursal ? `?sucursal=${sucursal}` : ""}`);
 
   const esAdmin = !!d?.es_admin;
+  const conBot = !!clienteConfig.panelBot && tienePermiso(me, "ver_reportes_financieros");
+  const [verResumen, setVerResumenEstado] = useState(false);
+  useEffect(() => { setVerResumenEstado(localStorage.getItem("inicio-resumen-abierto") === "1"); }, []);
+  const setVerResumen = (v: boolean) => { setVerResumenEstado(v); localStorage.setItem("inicio-resumen-abierto", v ? "1" : "0"); };
   const veCierres = tienePermiso(me, "ver_cierres_caja") || tienePermiso(me, "ver_reportes_financieros");
   const veReportes = tienePermiso(me, "ver_reportes_financieros");
   const hora = new Date().getHours();
@@ -87,7 +91,22 @@ export function InicioVentas() {
       {/* Clientes con bot vendedor (ej. Multitodo): sus ventas, la utilidad y lo que gasta el bot, arriba de todo. */}
       {clienteConfig.panelBot && veReportes ? <PanelBot /> : null}
 
-      {!d ? (
+      {/* Con el panel del bot, el resumen de caja de siempre queda minimizado (se abre con un toque y se recuerda). */}
+      {conBot ? (
+        <button type="button" onClick={() => setVerResumen(!verResumen)} aria-expanded={verResumen}
+          className="flex min-h-12 w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 text-left text-sm shadow-sm transition hover:bg-slate-50/60 sm:px-5">
+          <span className="flex items-center gap-2.5 text-slate-600">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><Wallet className="h-3.5 w-3.5" /></span>
+            <span><b className="font-semibold text-slate-800">Resumen de caja e inventario</b>{d ? <span className="text-slate-400"> · hoy {gs(d.kpis.hoy.total)} · mes {gs(d.kpis.mes.total)}</span> : null}</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--brand)]">
+            <span className="max-[400px]:sr-only">{verResumen ? "Minimizar" : "Ver"}</span>
+            <ChevronDown className={`h-4 w-4 transition-transform ${verResumen ? "rotate-180" : ""}`} />
+          </span>
+        </button>
+      ) : null}
+
+      {conBot && !verResumen ? null : !d ? (
         <div className="space-y-4">
           <GrillaKpis>{[0, 1, 2, 3].map((i) => <div key={i} className="h-[104px] animate-pulse rounded-2xl border border-slate-200 bg-white" />)}</GrillaKpis>
           <div className="h-80 animate-pulse rounded-2xl border border-slate-200 bg-white" />
