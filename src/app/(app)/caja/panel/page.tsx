@@ -20,6 +20,7 @@ const TARJETAS: TarjetaPanel[] = [
   // Receta 77: foto prestada (la de compras: canasto) hasta tener una propia — ver docs/creditos-imagenes-demo.md.
   { href: "/caja/pedidos", titulo: "Pedidos", imagen: "/finanzas/compras-canasto-supermercado.webp", color: "262 32% 26%", posicion: "50% 50%" },
   { href: "/caja/pedidos-whatsapp", titulo: "Pedidos de WhatsApp", imagen: "/omnicanal/conversaciones-chat-dueno.webp", color: "150 40% 20%", posicion: "50% 45%" },
+  { href: "/caja/resumen-whatsapp", titulo: "Resumen WhatsApp", imagen: "/reportes/ventas-mes-grafico-barras-dueno.webp", color: "160 42% 20%", posicion: "50% 45%" },
   // Foto prestada (logística) hasta tener una propia.
   { href: "/caja/deliverys", titulo: "Deliverys en vivo", imagen: "/inventario/traslados-autoelevador.webp", color: "220 45% 22%", posicion: "50% 50%" },
   { href: "/caja/retiros", titulo: "Retiros del delivery", imagen: "/inventario/categorias-cajas.webp", color: "190 50% 22%", posicion: "50% 50%" },
