@@ -165,7 +165,7 @@ export default function RetirosDelivery() {
             <ul className="divide-y divide-slate-100">
               {(datos?.movimientos ?? []).map((m) => (
                 <li key={m.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-                  <span className={`w-20 shrink-0 rounded-full px-2 py-0.5 text-center text-xs font-semibold ring-1 ${TIPOS[m.tipo].clase}`}>{TIPOS[m.tipo].texto}</span>
+                  <span className={`w-24 shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-center text-xs font-semibold ring-1 ${TIPOS[m.tipo].clase}`}>{TIPOS[m.tipo].texto}</span>
                   <span className="w-12 shrink-0 text-right text-base font-bold tabular-nums text-slate-900">{m.tipo === "ajuste" && m.cantidad > 0 ? "+" : ""}{m.cantidad}</span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-slate-800">{m.repartidor}{m.nota ? <span className="text-slate-500"> · {m.nota}</span> : null}</p>
