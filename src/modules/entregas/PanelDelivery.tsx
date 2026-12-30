@@ -652,8 +652,7 @@ function ConstanciaRetiro({ tienda, repartidor, ruta, cantidad, fija, onCerrar }
           <div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/brand/neura-logo.png" alt="Neura" className="h-14 w-auto" />
-            <p className="mt-4 text-xs font-bold uppercase tracking-[0.14em] text-slate-400">{tienda}</p>
-            <h2 className="mt-1 text-xl font-extrabold tracking-tight text-slate-900">Constancia de retiro</h2>
+            <h2 className="mt-4 text-xl font-extrabold tracking-tight text-slate-900">Constancia de retiro</h2>
           </div>
           <button onClick={onCerrar} aria-label="Cerrar" className="rounded-full p-2 text-slate-400 active:bg-slate-100 print:hidden"><X className="h-5 w-5" /></button>
         </div>
