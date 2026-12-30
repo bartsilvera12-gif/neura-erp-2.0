@@ -70,8 +70,8 @@ export function PanelBotVista({ cfg, cargado, p }: { cfg: Cfg; cargado: boolean;
           <Cuenta titulo={`En ${mesNombre}`} t={t.mes} utilidadU={utilidadU} costoMsg={costoMsg} destacada />
         </div>
 
-        {/* Ventas por un lado y lo que cuesta el bot por otro */}
-        <div className="grid gap-4 xl:grid-cols-2">
+        {/* Ventas y lo que cuesta el bot, uno debajo del otro */}
+        <div className="grid gap-4">
           <VentasPorDia dias={p.dias} hoy={p.hoy} utilidadU={utilidadU} />
           <CostoBot dias={p.dias} hoy={p.hoy} costoMsg={costoMsg} recargo={recargo} mesMensajes={t.mes.mensajes} proyeccion={promedioDia * t.diasMes} />
         </div>
