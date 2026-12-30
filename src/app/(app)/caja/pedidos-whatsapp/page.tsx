@@ -67,11 +67,11 @@ function TarjetaPedido({ p, onCambio, linkRuta }: { p: PedidoMostrador; onCambio
   const pagoPendiente = esperando && w?.forma_pago === "transferencia" && !ver?.ok;
   const [aprobando, setAprobando] = useState(false);
 
-  async function accion(a: "a_caja" | "anular" | "aprobar_pago") {
+  async function accion(a: "a_caja" | "anular" | "aprobar_pago" | "entregado" | "no_entregado") {
     setBusy(a);
     setError(null);
     try {
-      if (a === "a_caja" || a === "aprobar_pago") await apiFetch(`/api/pedidos-mostrador/whatsapp/${p.id}`, { method: "POST", body: JSON.stringify({ accion: a }) });
+      if (a === "a_caja" || a === "aprobar_pago" || a === "entregado" || a === "no_entregado") await apiFetch(`/api/pedidos-mostrador/whatsapp/${p.id}`, { method: "POST", body: JSON.stringify({ accion: a }) });
       else await apiFetch(`/api/pedidos-mostrador/${p.id}/anular`, { method: "POST", body: JSON.stringify({ motivo: motivo.trim() || null }) });
       setAnulando(false);
       setAprobando(false);
@@ -158,6 +158,14 @@ function TarjetaPedido({ p, onCambio, linkRuta }: { p: PedidoMostrador; onCambio
           {linkRuta ? <a href={linkRuta} target="_blank" rel="noreferrer" className={`${BOTON} max-sm:w-full`}><Route className="h-4 w-4" /> Abrir hoja de ruta</a> : null}
         </div>
       ) : null}
+      {p.entregado ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-emerald-700"><CheckCircle2 className="h-4 w-4" /> Entregado · marcado a mano{p.entregado.por ? ` por ${p.entregado.por}` : ""} el {fechaHora(p.entregado.at)}</p>
+          <button type="button" className={`${BOTON} max-sm:w-full`} onClick={() => void accion("no_entregado")} disabled={!!busy}>
+            {busy === "no_entregado" ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />} Deshacer
+          </button>
+        </div>
+      ) : null}
       {p.estado === "cobrado" && p.venta ? <p className="text-sm text-emerald-700">Cobrado · venta {p.venta.numero}</p> : null}
       {p.estado === "anulado" ? <p className="text-sm text-slate-500">Anulado{p.motivo_anulacion ? `: ${p.motivo_anulacion}` : ""}</p> : null}
       {p.estado === "en_caja" ? <p className="text-sm text-sky-800">En caja: se cobra en Nueva venta › Pedidos por cobrar.</p> : null}
@@ -187,6 +195,11 @@ function TarjetaPedido({ p, onCambio, linkRuta }: { p: PedidoMostrador; onCambio
         <div className="flex flex-wrap gap-2">
           {w?.conversacion_id ? (
             <Link href={`/conversaciones?c=${w.conversacion_id}`} className={`${BOTON} max-sm:flex-1`}><MessageCircle className="h-4 w-4" /> Abrir chat</Link>
+          ) : null}
+          {p.estado !== "anulado" && !p.entregado && p.entrega_ruta?.estado !== "entregado" && !p.encomienda?.despachada_at ? (
+            <button type="button" className={`${BOTON} max-sm:flex-1 border-emerald-200 text-emerald-700`} onClick={() => void accion("entregado")} disabled={!!busy}>
+              {busy === "entregado" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Marcar entregado
+            </button>
           ) : null}
           {esperando ? (
             <>
@@ -223,7 +236,7 @@ const COLUMNAS: { id: ColumnaId; titulo: string; ayuda: string; color: string }[
   { id: "preparar", titulo: "Por preparar", ayuda: "Pago listo: preparalo y mandalo a reparto (o a caja si retira).", color: "#7c3aed" },
   { id: "encomiendas", titulo: "Encomiendas", ayuda: "Pagadas, van por transportadora. Arrastralas a Entregados cuando las despaches.", color: "#d97706" },
   { id: "reparto", titulo: "En reparto", ayuda: "En la hoja de ruta del delivery. Él los marca En camino desde su link.", color: "#2563eb" },
-  { id: "entregado", titulo: "Entregados", ayuda: "Los marcó el delivery (o la encomienda ya se despachó). Últimos 7 días.", color: "#059669" },
+  { id: "entregado", titulo: "Entregados", ayuda: "Los marcó el delivery, la encomienda ya se despachó o los pasaste a mano (arrastrá cualquier pedido acá). Últimos 7 días.", color: "#059669" },
   { id: "caja", titulo: "Caja", ayuda: "Retiros en el local: la caja los cobra en Nueva venta.", color: "#0284c7" },
 ];
 
@@ -256,6 +269,8 @@ function columnaDe(p: PedidoMostrador): ColumnaId | null {
 
 function columnaBase(p: PedidoMostrador): ColumnaId | null {
   if (p.estado === "anulado") return null;
+  // Entregado a mano (receta 207): gana sobre todo lo demás.
+  if (p.entregado) return "entregado";
   const e = p.entrega_ruta;
   // "Vencido" es de los pedidos de mostrador (quedó en caja de un día para otro): uno de WhatsApp que ya
   // pasó por el delivery sigue en su columna (entregado, o a Por preparar si no se entregó).
@@ -282,13 +297,16 @@ function columnaBase(p: PedidoMostrador): ColumnaId | null {
 const vaAReparto = (p: PedidoMostrador) => columnaDe(p) === "preparar" && p.whatsapp?.entrega === "envio" && !p.encomienda;
 
 /** Qué pasa al soltar un pedido en otra columna: la acción, o por qué no se puede. */
-function movimiento(p: PedidoMostrador, desde: ColumnaId, hacia: ColumnaId): { accion: "aprobar_pago" | "a_caja" | "a_ruta" | "a_preparar" | "despachar" } | { no: string } {
+function movimiento(p: PedidoMostrador, desde: ColumnaId, hacia: ColumnaId): { accion: "aprobar_pago" | "a_caja" | "a_ruta" | "a_preparar" | "despachar" | "entregar" | "desentregar" } | { no: string } {
+  // A Entregados se puede pasar desde cualquier columna (la encomienda, como despachada).
+  if (hacia === "entregado") return desde === "encomiendas" ? { accion: "despachar" } : { accion: "entregar" };
+  // Entregado a mano y lo sacan: vuelve a su columna de antes.
+  if (desde === "entregado" && p.entregado) return { accion: "desentregar" };
   if (hacia === "sin_ubicacion") return { no: "Acá pasan solos los pedidos pagados que todavía no mandaron su ubicación." };
   if (desde === "sin_ubicacion") {
     if (hacia === "reparto" || hacia === "preparar") return { no: "Falta la ubicación del cliente: pedísela por el chat. Cuando llega, pasa sola a Por preparar." };
     desde = "preparar";
   }
-  if (desde === "encomiendas" && hacia === "entregado") return { accion: "despachar" };
   if (desde === "encomiendas") return { no: "Es una encomienda: va por transportadora. Cuando la despaches, arrastrala a Entregados." };
   if (hacia === "encomiendas") return { no: "A Encomiendas pasan solas las encomiendas pagadas." };
   if (desde === "caja" && hacia === "preparar") return p.estado === "en_caja" ? { accion: "a_preparar" } : { no: "Ese pedido ya se cobró." };
@@ -298,7 +316,6 @@ function movimiento(p: PedidoMostrador, desde: ColumnaId, hacia: ColumnaId): { a
   if (desde === "preparar" && hacia === "caja") return p.estado === "whatsapp" ? { accion: "a_caja" } : { no: "Ese pedido ya está en caja: mandalo a reparto de nuevo." };
   if ((desde === "pago" || desde === "revisar") && (hacia === "caja" || hacia === "reparto")) return { no: "Primero aprobá el pago: llevalo a Por preparar." };
   if (desde === "reparto") return { no: "Lo maneja el delivery desde su link. Para sacarlo, anulá la hoja de ruta (abajo)." };
-  if (hacia === "entregado") return { no: "A Entregados pasa solo, cuando el delivery lo marca desde su link." };
   if (hacia === "pago" || hacia === "revisar") return { no: "El pago no vuelve atrás. Si hay un problema, abrí el pedido y anulalo." };
   return { no: "Ese pedido ya no se mueve desde acá." };
 }
@@ -570,14 +587,17 @@ export default function PedidosWhatsappPage() {
   useEffect(() => { void contarPendientes(); }, [contarPendientes, lista]);
   const paraReparto = todos.filter(vaAReparto);
 
-  async function mover(p: PedidoMostrador, accion: "aprobar_pago" | "a_caja" | "a_preparar" | "despachar") {
+  async function mover(p: PedidoMostrador, accion: "aprobar_pago" | "a_caja" | "a_preparar" | "despachar" | "entregar" | "desentregar") {
     setOcupado(p.id);
     setAviso(null);
     try {
       if (accion === "despachar") {
         await apiFetch("/api/pedidos-mostrador/whatsapp/encomiendas", { method: "POST", body: JSON.stringify({ pedido_id: p.id, despachada: true }) });
         void contarPendientes();
-      } else await apiFetch(`/api/pedidos-mostrador/whatsapp/${p.id}`, { method: "POST", body: JSON.stringify({ accion }) });
+      } else {
+        const a = accion === "entregar" ? "entregado" : accion === "desentregar" ? "no_entregado" : accion;
+        await apiFetch(`/api/pedidos-mostrador/whatsapp/${p.id}`, { method: "POST", body: JSON.stringify({ accion: a }) });
+      }
       await cargar();
     } catch (e) {
       setAviso((e as Error).message);
@@ -688,7 +708,7 @@ export default function PedidosWhatsappPage() {
               {arrastrando ? <TarjetaChica p={arrastrando} color={COLUMNAS.find((c) => c.id === desde)?.color ?? "#94a3b8"} enOverlay /> : null}
             </DragOverlay>
           </DndContext>
-          <p className="text-xs text-slate-500">Arrastrá un pedido a la columna siguiente: a <b>Por preparar</b> para aprobar el pago a mano, a <b>En reparto</b> para sumarlo a una hoja de ruta, y una encomienda a <b>Entregados</b> cuando la despachás. Tocalo para ver el detalle.</p>
+          <p className="text-xs text-slate-500">Arrastrá un pedido a la columna siguiente: a <b>Por preparar</b> para aprobar el pago a mano, a <b>En reparto</b> para sumarlo a una hoja de ruta, y cualquier pedido a <b>Entregados</b> cuando ya llegó (o la encomienda se despachó). Tocalo para ver el detalle.</p>
           </>
           )}
           <HojasDeRuta rutas={lista.rutas ?? []} onCambio={() => void cargar()} onDeliverys={() => setVerDeliverys(true)} />

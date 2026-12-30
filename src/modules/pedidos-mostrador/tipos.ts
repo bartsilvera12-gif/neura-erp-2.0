@@ -67,6 +67,8 @@ export type PedidoMostrador = {
   entrega_ruta?: EntregaRutaPedido | null;
   /** Receta 201: va por transportadora (encomienda), no con el delivery propio. La agrega GET /api/pedidos-mostrador/whatsapp. */
   encomienda?: { transportadora?: string; ciudad?: string; despachada_at?: string | null } | null;
+  /** Receta 207: marcado como entregado a mano en el tablero (cuándo y quién). */
+  entregado?: { at: string; por: string | null } | null;
 };
 
 /** Receta 196: en qué hoja de ruta va un pedido y cómo va. */

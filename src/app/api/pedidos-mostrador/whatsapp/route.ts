@@ -14,7 +14,7 @@ import { entregasDePedidos, listarRutas, listarRepartidores, type EntregaDePedid
 
 export const dynamic = "force-dynamic";
 
-type Fila = { id: string; encomienda?: Record<string, unknown> | null; entrega_ruta?: EntregaDePedido | null; whatsapp?: { comprobante_path?: string | null; comprobante_url?: string | null } | null };
+type Fila = { id: string; entregado?: { at: string; por: string | null } | null; encomienda?: Record<string, unknown> | null; entrega_ruta?: EntregaDePedido | null; whatsapp?: { comprobante_path?: string | null; comprobante_url?: string | null } | null };
 
 export const GET = withTenant(
   async (ctx, req) => {
@@ -36,6 +36,12 @@ export const GET = withTenant(
       const { data: enc } = await ctx.db.select("pedidos_mostrador", "id, encomienda").in("id", lista.pedidos.map((p) => p.id)).not("encomienda", "is", null);
       const porId = new Map(((enc ?? []) as unknown as { id: string; encomienda: Record<string, unknown> }[]).map((e) => [e.id, e.encomienda]));
       for (const p of lista.pedidos) p.encomienda = porId.get(p.id) ?? null;
+      // Receta 207: entregados a mano. Sin la receta, la columna no existe y no se marca nada.
+      const { data: ent, error: eEnt } = await ctx.db.select("pedidos_mostrador", "id, entregado_at, entregado_por_nombre").in("id", lista.pedidos.map((p) => p.id)).not("entregado_at", "is", null);
+      if (!eEnt) {
+        const entId = new Map(((ent ?? []) as unknown as { id: string; entregado_at: string; entregado_por_nombre: string | null }[]).map((e) => [e.id, { at: e.entregado_at, por: e.entregado_por_nombre }]));
+        for (const p of lista.pedidos) p.entregado = entId.get(p.id) ?? null;
+      }
     }
     const base = urlBase(req);
     // Una sola página por delivery: el link de la ruta abre la página fija de su delivery.
