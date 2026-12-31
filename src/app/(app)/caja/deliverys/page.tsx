@@ -18,7 +18,7 @@ import { BOTON } from "@/modules/rrhh/ui";
 type Parada = {
   id: string; secuencia: number; estado: "asignado" | "en_camino" | "entregado" | "no_entregado"; motivo: string | null; llego_at: string | null;
   etiqueta: string; cliente: string; telefono: string | null; direccion: string | null; ubicacion: [number, number] | null; nota: string | null;
-  items: { cantidad: number; nombre: string }[]; cobrar: number; km: number | null; comentario: string | null;
+  items: { cantidad: number; nombre: string }[]; cobrar: number; envio?: { gratis: boolean; monto: number | null } | null; km: number | null; comentario: string | null;
   en_camino_at?: string | null; entregado_at?: string | null;
 };
 type Ruta = {
@@ -142,6 +142,9 @@ function TarjetaRuta({ r, color, abierta, onAbrir }: { r: Ruta; color: string; a
   const pendientes = r.paradas.filter((p) => p.estado === "asignado" || p.estado === "en_camino");
   const cobrado = r.paradas.filter((p) => p.estado === "entregado").reduce((a, p) => a + p.cobrar, 0);
   const porCobrar = pendientes.reduce((a, p) => a + p.cobrar, 0);
+  // De lo cobrado: el envío es del delivery; el resto (pedidos que pagan al recibir) se rinde a la tienda.
+  const envios = r.paradas.filter((p) => p.estado === "entregado").reduce((a, p) => a + (p.envio && !p.envio.gratis ? p.envio.monto ?? 0 : 0), 0);
+  const paraTienda = Math.max(0, cobrado - envios);
   const gpsViejo = !r.ubicacion || Date.now() - Date.parse(r.ubicacion.at) > 10 * 60_000;
   const tel = (r.telefono ?? "").replace(/\D/g, "");
   return (
@@ -166,6 +169,7 @@ function TarjetaRuta({ r, color, abierta, onAbrir }: { r: Ruta; color: string; a
           <Dato n={gs(cobrado).replace("Gs ", "")} t="Gs cobrado" />
           <Dato n={gs(porCobrar).replace("Gs ", "")} t="Gs a cobrar" />
         </div>
+        {cobrado ? <p className="text-xs text-slate-600">De lo cobrado: <b className="text-slate-900">{gs(paraTienda)}</b> es de la tienda (efectivo de pedidos, se rinde) y <b className="text-emerald-700">{gs(envios)}</b> son envíos del delivery.</p> : null}
         {fallidas ? <p className="text-xs font-semibold text-rose-700">{fallidas} no {fallidas === 1 ? "entregada" : "entregadas"}</p> : null}
         {r.comentario ? <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-700">💬 <b>Para el delivery:</b> {r.comentario}</p> : null}
         <div className="flex flex-wrap gap-2">

@@ -186,6 +186,9 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
   const ganado = entregadasHoyL.reduce((a, p) => a + envioDe(p), 0);
   const entregadasHoy = entregadasHoyL.length;
   const porGanar = activas.flatMap((r) => r.paradas).filter((p) => p.estado === "asignado" || p.estado === "en_camino").reduce((a, p) => a + envioDe(p), 0);
+  // Lo cobrado en efectivo que NO es suyo (el pedido que pagan al recibir): lo rinde a la tienda.
+  const paraTiendaDe = (p: Parada) => Math.max(0, p.cobrar - envioDe(p));
+  const aRendir = entregadasHoyL.reduce((a, p) => a + paraTiendaDe(p), 0);
   // Google Maps con todas las paradas que faltan (máx. 10 puntos por link).
   const conMapa = pendientes.filter((p) => p.ubicacion);
   // Punto de partida de la ruta (receta 203): sale de ahí mientras no arrancó ninguna entrega.
@@ -227,7 +230,7 @@ export function PanelDelivery({ fuente, color }: { fuente: FuenteDelivery; color
 
         {/* Lo ganado con los envíos: hoy (con lo que falta), la semana, el mes o el total. */}
         {ganado || porGanar || pag.ganancias?.total.monto ? (
-          <Ganancias ganado={ganado} entregadasHoy={entregadasHoy} porGanar={porGanar} ganancias={pag.ganancias} />
+          <Ganancias ganado={ganado} entregadasHoy={entregadasHoy} porGanar={porGanar} ganancias={pag.ganancias} aRendir={aRendir} />
         ) : null}
 
         {/* Retiros del local (receta 206): cuánto retiró hoy, cuánto entregó y cuánto le queda en mano. */}
@@ -373,8 +376,8 @@ function RutaSiguiente({ r }: { r: Ruta }) {
 }
 
 /** "Ganaste": hoy (con lo que falta en las pendientes), esta semana, este mes o en total. */
-function Ganancias({ ganado, entregadasHoy, porGanar, ganancias }: {
-  ganado: number; entregadasHoy: number; porGanar: number;
+function Ganancias({ ganado, entregadasHoy, porGanar, ganancias, aRendir = 0 }: {
+  ganado: number; entregadasHoy: number; porGanar: number; aRendir?: number;
   ganancias?: { hoy: Ganancia; semana: Ganancia; mes: Ganancia; total: Ganancia };
 }) {
   const [periodo, setPeriodo] = useState<"hoy" | "semana" | "mes" | "total">("hoy");
@@ -393,6 +396,10 @@ function Ganancias({ ganado, entregadasHoy, porGanar, ganancias }: {
           </p>
         </div>
       </div>
+      {/* Lo cobrado de pedidos que pagan al recibir: no es suyo, lo entrega a la tienda. */}
+      {periodo === "hoy" && aRendir ? (
+        <p className="mt-3 rounded-2xl bg-white/15 px-3 py-2 text-xs font-semibold">🏪 Para la tienda (efectivo de pedidos): {gs(aRendir)} · no es tuyo, se rinde</p>
+      ) : null}
       {ganancias ? (
         <div className="mt-3 grid grid-cols-4 gap-1 rounded-2xl bg-white/15 p-1">
           {(["hoy", "semana", "mes", "total"] as const).map((k) => (
@@ -558,8 +565,8 @@ function TarjetaParada({ rutaToken, p, activa, destacada = false, onCambio, alSa
               <p key={k} className="flex gap-2 text-slate-700"><span className="min-w-6 rounded-md bg-white px-1.5 text-center text-xs font-bold leading-5 ring-1 ring-slate-200">{i.cantidad.toLocaleString("es-PY")}</span> {i.nombre}</p>
             ))}
             <div className="mt-2 space-y-0.5 border-t border-slate-200 pt-2 text-xs text-slate-500">
-              <p className="flex justify-between"><span>Pedido</span><span>{p.paga_total ? gs(p.cobrar - (p.envio?.monto ?? 0)) : "ya pagado ✓"}</span></p>
-              <p className="flex justify-between"><span>Envío</span><span>{p.envio ? (p.envio.gratis ? "gratis" : gs(p.envio.monto ?? 0)) : "preguntá a la tienda"}</span></p>
+              <p className="flex justify-between"><span>{p.paga_total ? "Pedido · efectivo para la tienda" : "Pedido"}</span><span>{p.paga_total ? gs(p.cobrar - (p.envio?.monto ?? 0)) : "ya pagado ✓"}</span></p>
+              <p className="flex justify-between"><span>Envío{p.envio && !p.envio.gratis ? " · es tuyo" : ""}</span><span>{p.envio ? (p.envio.gratis ? "gratis" : gs(p.envio.monto ?? 0)) : "preguntá a la tienda"}</span></p>
               <p className="flex justify-between pt-1 text-sm font-extrabold text-slate-900"><span>Cobrar</span><span className="tabular-nums">{p.cobrar ? gs(p.cobrar) : "nada"}</span></p>
             </div>
           </div>
